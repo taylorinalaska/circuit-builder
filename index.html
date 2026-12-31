@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Circuit Builder</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/app.css"></head>
+<body>
+<header>
+  <button id="power" class="power" aria-pressed="false" title="Circuit power (F5)"><i></i><span>Power off</span></button>
+  <div class="grp"><button id="bOpen">Open</button><button id="bSave" title="Ctrl+S">Save</button><button id="bNew">New</button></div>
+  <input id="name" aria-label="Circuit name" spellcheck="false" maxlength="60">
+  <div class="grp"><button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Y)">Redo</button></div>
+  <div class="grp"><button id="bWire" title="Wire tool (W)" aria-pressed="false">Wire</button><button id="bRot" title="Rotate (R)">Rotate</button><button id="bDel" title="Delete (Del)">Delete</button><button id="bFit" title="Zoom to fit (F)">Fit</button></div>
+  <div class="grp"><button id="bView" title="Switch between part pictures and schematic symbols">Symbols</button><button id="bHeat" title="Colour wires by voltage" aria-pressed="false">Voltages</button></div>
+  <span class="gap"></span>
+  <label class="vol" title="Volume of your speakers only">Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+  <button id="bRec" title="Record the sound to a WAV file">Record</button>
+  <button id="bHelp">Help</button>
+</header>
+<main>
+  <aside id="parts"><input id="search" type="search" placeholder="Find a part, e.g. TL072" aria-label="Find a part"><div id="list"></div></aside>
+  <section id="bench"><canvas id="cv" tabindex="0" aria-label="Workbench"></canvas><div id="tip" hidden></div><div id="hint"></div><div id="alert" role="alert" hidden></div></section>
+  <aside id="insp"></aside>
+</main>
+<footer id="dock">
+  <nav role="tablist"><button data-tab="scope" aria-pressed="true">Scope</button><button data-tab="spectrum" aria-pressed="false">Spectrum</button><button data-tab="keys" aria-pressed="false">Keys</button><span class="gap"></span><span id="status"></span></nav>
+  <div id="pScope"><canvas id="scope"></canvas><div id="sctl"></div></div>
+  <div id="pKeys" hidden><div id="piano"></div><p id="keyMsg"></p></div>
+</footer>
+<dialog id="dlg"></dialog>
+<script type="module" src="js/ui/app.js"></script>
+</body></html>

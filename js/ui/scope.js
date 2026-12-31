@@ -1,0 +1,37 @@
+// Oscilloscope and spectrum view fed by the scope probes.
+import { chColors } from '../parts/catalog.js';
+import { fmt, noteName } from '../units.js';
+const N = 1 << 19;
+export class Scope {
+  constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.ring = [0, 1, 2, 3].map(() => new Float32Array(N)); this.w = [0, 0, 0, 0]; this.active = []; this.dt = 1 / 192000; this.tdiv = 0.002; this.vdiv = [2, 2, 2, 2]; this.off = [0, 0, 0, 0]; this.trig = 'auto'; this.hold = false; this.mode = 'scope'; this.meas = []; this.slow = [0, 1, 2, 3].map(() => ({ mn: new Float32Array(20000), mx: new Float32Array(20000), w: 0, a: 1e9, b: -1e9, n: 0 })); }
+  setActive(ch) { this.active = [...new Set(ch)].sort(); }
+  push(m) {
+    if (this.hold) return; if (m.dt !== this.dt) { this.dt = m.dt; this.w = [0, 0, 0, 0]; } this.setActive(m.ch); const per = Math.round(0.001 / m.dt);
+    m.ch.forEach((c, i) => { const r = this.ring[c], d = m.data[i], s = this.slow[c]; let w = this.w[c]; for (let k = 0; k < d.length; k++) { const v = d[k]; r[w & (N - 1)] = v; w++; if (v < s.a) s.a = v; if (v > s.b) s.b = v; if (++s.n >= per) { s.mn[s.w % 20000] = s.a; s.mx[s.w % 20000] = s.b; s.w++; s.a = 1e9; s.b = -1e9; s.n = 0; } } this.w[c] = w; });
+  }
+  resize() { const r = devicePixelRatio || 1, b = this.cv.getBoundingClientRect(); this.W = b.width; this.H = b.height; this.cv.width = b.width * r; this.cv.height = b.height * r; this.r = r; }
+  measure(c) { // last quarter second
+    const r = this.ring[c], w = this.w[c], n = Math.min(w, Math.round(0.25 / this.dt)); if (n < 100) return null; let mn = 1e9, mx = -1e9, s = 0, q = 0; for (let i = w - n; i < w; i++) { const v = r[i & (N - 1)]; if (v < mn) mn = v; if (v > mx) mx = v; s += v; q += v * v; }
+    const mid = (mn + mx) / 2, h = (mx - mn) * 0.1; let up = false, first = 0, last = 0, k = 0; if (mx - mn > 0.002) for (let i = w - n + 1; i < w; i++) { const v = r[i & (N - 1)], p = r[(i - 1) & (N - 1)]; if (v < mid - h) up = true; else if (up && v >= mid) { up = false; const t = i - (v - mid) / ((v - p) || 1); if (!k++) first = t; last = t; } }
+    return { mn, mx, avg: s / n, rms: Math.sqrt(q / n), f: k > 1 ? (k - 1) / ((last - first) * this.dt) : 0 };
+  }
+  draw() {
+    const { g, W, H, r } = this; if (!W) return; g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = '#0c1113'; g.fillRect(0, 0, W, H); if (this.mode === 'spectrum') return this.spectrum();
+    g.lineWidth = 1; for (let i = 0; i <= 10; i++) { g.strokeStyle = i === 5 ? '#2f3d40' : '#1a2427'; g.beginPath(); g.moveTo(i * W / 10, 0); g.lineTo(i * W / 10, H); g.stroke(); } for (let i = 0; i <= 8; i++) { g.strokeStyle = i === 4 ? '#2f3d40' : '#1a2427'; g.beginPath(); g.moveTo(0, i * H / 8); g.lineTo(W, i * H / 8); g.stroke(); }
+    if (!this.active.length) { g.fillStyle = '#7f8d93'; g.font = '13px "Segoe UI",system-ui'; g.textAlign = 'center'; g.fillText('Put a Scope probe (Test gear) on any point to see its signal here.', W / 2, H / 2); return; }
+    const span = this.tdiv * 10, y = (v, c) => H / 2 - (v / this.vdiv[c] + this.off[c]) * H / 8; g.lineJoin = 'round'; this.roll = span > 1;
+    if (this.roll) { for (const c of this.active) { const s = this.slow[c], n = Math.min(s.w, Math.round(span / 0.001), 20000); g.strokeStyle = chColors[c]; g.beginPath(); const k = Math.round(span / 0.001); for (let i = 0; i < n; i++) { const j = (s.w - n + i) % 20000, x = W * (1 - (n - i) / k); g.moveTo(x, y(s.mn[j], c)); g.lineTo(x, y(s.mx[j], c) - 1); } g.stroke(); } return; }
+    // line all channels up on one trigger point
+    const need = Math.ceil(span / this.dt), src = this.trig === 'auto' ? this.active[0] : +this.trig, ring = this.ring[src] ?? this.ring[this.active[0]], end = this.w[this.active.includes(src) ? src : this.active[0]]; let start = end - need;
+    if (this.trig !== 'free') { const m = this.measure(this.active.includes(src) ? src : this.active[0]); if (m && m.mx - m.mn > 0.005) { const mid = (m.mx + m.mn) / 2, h = (m.mx - m.mn) * 0.05, lo = Math.max(0, end - need - Math.min(N - need - 2, Math.round(0.4 / this.dt))); let armed = false, i = end - need, best = -1; for (let j = lo; j < i; j++) { const v = ring[j & (N - 1)]; if (v < mid - h) armed = true; else if (armed && v >= mid) { best = j; armed = false; } } if (best >= 0) start = best; } }
+    for (const c of this.active) { const a = this.ring[c]; g.strokeStyle = chColors[c]; g.lineWidth = 1.6; g.beginPath(); const px = need / W; if (px <= 2) for (let i = 0; i <= need; i++) { const j = start + i; if (j < 0) continue; g.lineTo(i / need * W, y(a[j & (N - 1)], c)); } else for (let x = 0; x < W; x++) { let mn = 1e9, mx = -1e9; for (let j = Math.floor(start + x * px), e = Math.floor(start + (x + 1) * px) + 1; j < e; j++) { if (j < 0) continue; const v = a[j & (N - 1)]; if (v < mn) mn = v; if (v > mx) mx = v; } if (mx < mn) continue; g.lineTo(x, y(mx, c)); if (mx !== mn) g.lineTo(x, y(mn, c)); } g.stroke();
+      g.fillStyle = chColors[c]; const z = y(0, c); g.beginPath(); g.moveTo(0, z - 4); g.lineTo(7, z); g.lineTo(0, z + 4); g.fill(); }
+  }
+  spectrum() {
+    const { g, W, H } = this; if (!this.active.length) { g.fillStyle = '#7f8d93'; g.font = '13px "Segoe UI",system-ui'; g.textAlign = 'center'; g.fillText('Put a Scope probe on a point to see which frequencies it contains.', W / 2, H / 2); return; }
+    const x = f => Math.log(f / 20) / Math.log(1000) * W; g.font = '11px "Cascadia Mono",Consolas,monospace'; g.textAlign = 'left'; for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { g.strokeStyle = '#1a2427'; g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), H); g.stroke(); g.fillStyle = '#6b7a80'; g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x(f) + 3, H - 5); } for (let d = 0; d > -90; d -= 20) { const y = (10 - d) / 110 * H; g.strokeStyle = '#1a2427'; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.fillStyle = '#6b7a80'; g.fillText(d + ' dBV', 4, y - 3); }
+    const M = 16384, st = Math.max(1, Math.round(1 / 48000 / this.dt)); for (const c of this.active) { const re = new Float64Array(M), im = new Float64Array(M), a = this.ring[c], w = this.w[c]; if (w < M * st) continue; for (let i = 0; i < M; i++) { let v = 0; for (let k = 0; k < st; k++) v += a[(w - M * st + i * st + k) & (N - 1)]; re[i] = v / st * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / M)); } fft(re, im); g.strokeStyle = chColors[c]; g.lineWidth = 1.4; g.beginPath(); let lx = -1, pk = -200; for (let i = 7; i < M / 2; i++) { const f = i * 48000 / M, d = 20 * Math.log10(Math.hypot(re[i], im[i]) / M * 4 + 1e-9), X = Math.floor(x(f)); if (X !== lx) { if (lx >= 0) g.lineTo(lx, (10 - pk) / 110 * H); lx = X; pk = d; } else if (d > pk) pk = d; } g.stroke(); }
+  }
+  readout() { return this.active.map(c => { const m = this.measure(c); return m && { c, text: `${fmt(m.mx - m.mn, 'V')}pp  avg ${fmt(m.avg, 'V')}  rms ${fmt(m.rms, 'V')}` + (m.f ? `  ${fmt(m.f, 'Hz', 4)}  ${noteName(m.f)}` : '') }; }).filter(Boolean); }
+}
+function fft(re, im) { const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; } } for (let l = 2; l <= n; l <<= 1) { const a = -2 * Math.PI / l, wr = Math.cos(a), wi = Math.sin(a); for (let i = 0; i < n; i += l) { let cr = 1, ci = 0; for (let k = 0; k < l / 2; k++) { const p = i + k, q = p + l / 2, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr; re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } } }

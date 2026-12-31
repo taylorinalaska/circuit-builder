@@ -1,0 +1,6 @@
+import test from 'node:test'; import assert from 'node:assert'; import { browser, hosted } from '../js/store.js';
+const fake = () => { const m = new Map(); return { get length() { return m.size; }, key: i => [...m.keys()][i], getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
+test('browser storage saves, lists newest first, opens and deletes', async () => { let t = 1; const ls = fake(), api = browser(ls, () => t++); ls.setItem('cbDoc', '{}'); await api('A & B', { method: 'PUT', body: '{"v":1}' }); await api('C', { method: 'PUT', body: '{"v":2}' });
+  assert.deepEqual((await (await api()).json()).map(p => p.name), ['C', 'A & B']); assert.deepEqual(await (await api('A & B')).json(), { v: 1 }); await api('C', { method: 'DELETE' }); assert.equal((await api('C')).status, 404); assert.equal((await (await api()).json()).length, 1); });
+test('a full browser reports the failure', async () => { const ls = fake(); ls.setItem = () => { throw new Error('quota'); }; assert.equal((await browser(ls)('x', { method: 'PUT', body: '{}' })).ok, false); });
+test('only this computer counts as local', () => { assert.equal(hosted('localhost'), false); assert.equal(hosted('127.0.0.1'), false); assert.equal(hosted('someone.github.io'), true); });
