@@ -2,9 +2,22 @@
 import { PARTS } from './parts/catalog.js';
 import { pinPositions, splitWires } from './netlist.js';
 import { newId } from './panel.js';
+import { LAYOUTS } from './layouts.js';
 import { DRUMS, QUANT, PICOSEQ, EUCLID, FM } from './mcu/sketches.js';
 
-function sheet(view, fn) {
+/** for tools/layout.mjs: what belongs together, and a switch to get the examples before they are laid out */
+export const HINT = new WeakMap(), RAW = { on: false };
+const FLAGS = new Set(['gnd', 'v+12', 'v-12', 'v+5', 'v+3', 'label']), INKS = ['#8b9aa6', '#a9c4d6', '#e3c078', '#8fcf9a', '#c7a6ea', '#eda1a1', '#7cc7cf'];
+/** swaps net labels for the drawn wires of a layout; ids stay, so that the front panel still fits */
+function laidOut(doc, l, id) {
+  const at = new Map(l.parts.map(q => [q[0], q])); doc.parts = doc.parts.filter(p => !FLAGS.has(p.type));
+  for (const p of [...doc.parts]) { const [, x, y, rot] = at.get(p.id), d = PARTS[p.type]; if (d.free && d.body !== true) { const n = Math.hypot(...p.ends[1]); p.ends = [[0, 0], [[n, 0], [0, n], [-n, 0], [0, -n]][rot]]; } else p.rot = rot; p.x = x; p.y = y; const t = HINT.get(p)?.name; if (t) { const w = t.length * 0.42, [a, b] = NAME_AT[p.type]; doc.parts.push({ id: id(), type: 'note', x: x + a - w / 2, y: y + b, rot: 0, p: { text: t, size: 1 } }); } }
+  doc.wires = l.wires.map(([c, ...q]) => ({ id: id(), pts: q.flatMap((v, i) => i % 2 ? [] : [[v, q[i + 1]]]), color: INKS[c] }));
+  for (const [type, x, y, rot, text] of l.flags) doc.parts.push({ id: id(), type, x, y, rot, p: text ? { text } : {} }); return doc;
+}
+const NAME_AT = { pot: [2, -4.9], rotary: [4, -4.3], switch: [1.5, -1.9], button: [1, -2.2], spdt: [2, -2.8] };
+
+function sheet(view, fn, name) {
   const doc = { v: 1, view, parts: [], wires: [] }; let n = 0; const count = {}, id = () => 'e' + n++;
   const add = (type, x, y, p = {}, rot = 0) => { const k = PARTS[type].ref, q = { id: id(), type, x, y, rot, p }; if (k) q.ref = k + (count[k] = (count[k] || 0) + 1); doc.parts.push(q); return q; };
   const two = (type, a, b, p = {}) => { const q = add(type, a[0], a[1], p); q.ends = [[0, 0], [b[0] - a[0], b[1] - a[1]]]; return q; };
@@ -15,16 +28,17 @@ function sheet(view, fn) {
   const fan = (type, x, y, names, p = {}) => { const q = add(type, x, y, p), pins = PARTS[type].pins; if (pins.length === 2 && PARTS[type].free) { q.ends = [[0, 0], [4, 0]]; tag(names[0], x, y, true); tag(names[1], x + 4, y, false); return q; }
     for (const top of [true, false]) { const l = pins.map((n, i) => [n, names[i]]).filter(([n, t]) => t && n.y < 0 === top).sort((a, b) => a[0].x - b[0].x), h = l.length / 2; l.forEach(([n, t], i) => { const left = i < h, d = 2 * (left ? i + 1 : l.length - i) * (top ? -1 : 1); wire([x + n.x, y + n.y], [x + n.x, y + n.y + d]); tag(t, x + n.x, y + n.y + d, left); }); } return q; };
   /** front panel: rows of [part, kind or jack pin, x, y, label, more], then plain text and outlines; cables as [from, to] */
-  const panel = (o, l, cables = []) => { const e = q => typeof q === 'string' ? q : q.id + ':0'; doc.panel = { color: '#c9ced3', ...o, items: l.map(([q, kind, x, y, label = '', more = {}]) => ({ id: newId(), ...(q ? { part: q.id } : {}), ...(typeof kind === 'number' ? { kind: 'jack', pin: kind } : { kind }), x, y, ...(q ? { label } : {}), ...more })) }; doc.patch = cables.map(([a, b], i) => ({ id: newId(), a: e(a), b: e(b), color: ['#e5484d', '#f5b82e', '#46a758', '#3e8ef7'][i % 4] })); };
-  fn({ add, two, wire, fan, panel, doc, R: (a, b, r) => two('resistor', a, b, { r }), C: (a, b, v) => two('capacitor', a, b, { c: v }), E: (a, b, v) => two('ecap', a, b, { c: v }), gnd: (x, y, rot = 0) => add('gnd', x, y, {}, rot), label: (t, x, y, rot = 0) => add('label', x, y, { text: t }, rot), note: (t, x, y, size = 1) => add('note', x, y, { text: t, size }), opamp: (x, y, m = 'TL07x') => add('opamp', x, y, { m }) });
+  const panel = (o, l, cables = []) => { const e = q => typeof q === 'string' ? q : q.id + ':0'; doc.panel = { color: '#c9ced3', ...o, items: l.map(([q, kind, x, y, label = '', more = {}]) => ({ id: newId(), ...(q ? { part: q.id } : {}), ...(typeof kind === 'number' ? { kind: 'jack', pin: kind } : { kind }), x, y, ...(q ? { label } : {}), ...more })) }; for (const [q, , , , label] of l) if (q && label && NAME_AT[q.type]) HINT.set(q, { ...HINT.get(q), name: label.replace(/\B\w+/g, t => t.toLowerCase()) }); doc.patch = cables.map(([a, b], i) => ({ id: newId(), a: e(a), b: e(b), color: ['#e5484d', '#f5b82e', '#46a758', '#3e8ef7'][i % 4] })); };
+  fn({ add, two, wire, fan, panel, group: (k, ...l) => l.forEach(([q, ...at]) => HINT.set(q, { ...HINT.get(q), ...(k ? { group: k } : {}), ...(at.length ? { at } : {}) })), doc, R: (a, b, r) => two('resistor', a, b, { r }), C: (a, b, v) => two('capacitor', a, b, { c: v }), E: (a, b, v) => two('ecap', a, b, { c: v }), gnd: (x, y, rot = 0) => add('gnd', x, y, {}, rot), label: (t, x, y, rot = 0) => add('label', x, y, { text: t }, rot), note: (t, x, y, size = 1) => add('note', x, y, { text: t, size }), opamp: (x, y, m = 'TL07x') => add('opamp', x, y, { m }) });
+  if (LAYOUTS[name] && !RAW.on) return laidOut(doc, LAYOUTS[name], id);
   splitWires(doc, [...doc.parts.filter(p => PARTS[p.type].shape !== 'board').flatMap(pinPositions), ...doc.wires.flatMap(w => [w.pts[0], w.pts.at(-1)])].map(q => [...q]), id); return doc;
 }
 const RED = '#d9443f', BLK = '#2b2f36';
 
 /** a tempo knob, a run switch and a clock jack that takes over when a cable goes in; the clean clock is called CK */
-function clock(s, x, y, { extra = ['gnd', '', 'gnd', '', 'gnd', ''], run = true, pos = 0.68 } = {}) {
-  const { fan, note } = s; note('Clock', x - 2, y - 12, 1.3); fan('40106', x, y, ['RC', 'OSC', 'CKA', 'CKN', 'CKN', 'CK', 'gnd', extra[1], extra[0], extra[3], extra[2], extra[5], extra[4], '+12']);
-  fan('capacitor', x, y + 14, ['RC', 'gnd'], { c: 4.7e-7 }); fan('resistor', x, y + 17, ['OSC', 'TMP'], { r: 47e3 }); fan('resistor', x, y + 20, ['CLK', 'CKA'], { r: 1e5 }); fan('resistor', x, y + 23, ['CLK', 'gnd'], { r: 1e5 }); fan('1n4148', x, y + 26, ['gnd', 'CKA']);
+function clock(s, x, y, { extra = ['gnd', '', 'gnd', '', 'gnd', ''], run = true, pos = 0.68, at } = {}) {
+  const { fan, note } = s; note('Clock', x - 2, y - 12, 1.3); const chip = fan('40106', x, y, ['RC', 'OSC', 'CKA', 'CKN', 'CKN', 'CK', 'gnd', extra[1], extra[0], extra[3], extra[2], extra[5], extra[4], '+12']);
+  fan('capacitor', x, y + 14, ['RC', 'gnd'], { c: 4.7e-7 }); fan('resistor', x, y + 17, ['OSC', 'TMP'], { r: 47e3 }); fan('resistor', x, y + 20, ['CLK', 'CKA'], { r: 1e5 }); fan('resistor', x, y + 23, ['CLK', 'gnd'], { r: 1e5 }); fan('1n4148', x, y + 26, ['gnd', 'CKA']); if (at) s.group('', [chip, ...at]);
   return { tempo: fan('pot', x + 16, y + 3, ['', 'TMP', 'RC'], { r: 1e6, pos }), run: run && fan('switch', x + 17, y + 14, ['OSC', 'OSR'], { on: 1 }), jack: fan('jack', x + 17, y + 23, ['CLK', run ? 'OSR' : 'OSC', 'gnd'], { dir: 'in', text: 'CLOCK' }) };
 }
 /** net names of a board's pins, in order, from the name printed on each pin; every ground is joined */
@@ -40,7 +54,7 @@ export const EXAMPLES = [
     wire([9, 13], [18, 4]); wire([11, 13], [20, 4]); R([18, 6], [22, 6], 1e5); R([20, 5], [22, 5], 1e5); R([22, 3], [22, 1], 22e3);
     add('audio-out', 34, 8, { gain: 0.8 }); wire([22, 7], [34, 8]); wire([37, 8], [27, 1], BLK); add('probe', 22, 4, { ch: 1 });
     note('Turn on the power, then turn the two knobs.', 0, -3.4, 1.3);
-  }) },
+  }, 'drone') },
   { id: 'lfo', group: 3, tdiv: 0.2, name: 'Triangle and square LFO', text: 'Two op-amps, a rate knob and a blinking LED.', make: () => sheet('symbols', ({ add, two, wire, R, C, gnd, opamp, note }) => {
     opamp(8, 2); wire([8, 2], [6, 2]); gnd(6, 2); wire([12, 3], [13, 3]); wire([13, 3], [13, 6]); R([12, 6], [8, 6], 22e4); wire([13, 6], [12, 6]);
     wire([13, 3], [13, 1]); R([13, 1], [16, 1], 1e4); add('pot', 16, 1, { r: 1e6, pos: 0.3 }); wire([18, 1], [20, 1]); wire([20, 1], [22, 1]);
@@ -48,7 +62,7 @@ export const EXAMPLES = [
     wire([27, 2], [27, 9], [20, 9]); R([20, 9], [16, 9], 1e5); wire([16, 9], [8, 9], [8, 4]);
     wire([13, 1], [13, -3]); R([13, -3], [13, -7], 2200); two('led', [13, -7], [10, -7]); wire([10, -7], [8, -7]); gnd(8, -7);
     add('probe', 27, 2, { ch: 1 }); add('probe', 13, 3, { ch: 2 }); wire([27, 2], [31, 2]); add('label', 31, 2, { text: 'TRI' }, 1); note('Slow oscillator: watch it on the scope at 200 ms/div', 5, -11, 1.3);
-  }) },
+  }, 'lfo') },
   { id: 'vco', group: 1, keys: true, name: 'AS3340 VCO with keyboard', text: 'Datasheet oscillator, 1 V per octave. Open the Keys panel to play it.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, note }) => {
     add('as3340', 10, 10); wire([10, 10], [10, 11], [6, 11]); R([6, 11], [6, 15], 29400); wire([6, 15], [6, 18], [12, 18]); wire([11, 10], [11, 13], [9, 13]); R([9, 13], [9, 17], 5600); wire([9, 17], [9, 18]); wire([12, 10], [12, 18]); R([12, 18], [12, 22], 820); add('v-12', 12, 22, {}, 2);
     wire([13, 10], [13, 15], [24, 15]); R([18, 15], [18, 19], 1e4); gnd(18, 19); wire([17, 10], [17, 11], [32, 11]);
@@ -57,12 +71,12 @@ export const EXAMPLES = [
     add('pot', -2, -6, { r: 1e5, pos: 0.5 }); add('v-12', -2, -6, {}, 2); add('v+12', 2, -6, {}, 2); wire([0, -6], [0, -1.0 * 2]); R([0, -2], [4, -2], 1e6); wire([4, -2], [6, -2], [6, 1]); note('Tune', -1, -10.8);
     wire([12, 7], [12, -2]); R([12, -2], [12, -6], 1800); gnd(12, -6, 2); wire([13, 7], [13, 0], [15, 0]); R([15, 0], [19, 0], 1.5e6); add('v+12', 19, 0); gnd(14, 7, 2); wire([15, 7], [15, 4], [16, 4]); C([16, 4], [19, 4], 1e-9); wire([19, 4], [20, 4]); gnd(20, 4);
     wire([16, 7], [16, 6], [26, 6]); add('label', 26, 6, { text: 'TRI' }, 1); add('label', 24, 15, { text: 'PULSE' }); add('audio-out', 32, 11, { gain: 0.5 }); add('probe', 27, 11, { ch: 1 }); add('probe', 22, 6, { ch: 2 }); note('Move the audio wire from SAW to TRI or PULSE to hear the others', -2, 31, 1.2);
-  }) },
+  }, 'vco') },
   { id: 'lpg', group: 2, keys: true, name: 'Low-pass gate', text: 'A vactrol plucks a saw wave. Play the gate from the Keys panel.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, opamp, note }) => {
     add('fgen', 0, 12, { wave: 'saw', f: 110, amp: 10 }); add('keyboard', 2, 3); add('vactrol', 11, 8); wire([3, 3], [3, 8], [5, 8]); R([5, 8], [9, 8], 470); wire([9, 8], [11, 8]); gnd(11, 5, 2);
     wire([0, 12], [0, 14], [17, 14], [17, 8], [15, 8]); wire([15, 5], [15, 3], [26, 3]); C([19, 3], [19, 7], 4.7e-9); gnd(19, 7); R([22, 3], [22, 7], 1e5); gnd(22, 7);
     opamp(26, 1); wire([26, 1], [26, -2], [31, -2], [31, 2]); wire([30, 2], [31, 2]); wire([31, 2], [36, 2]); add('audio-out', 36, 2, { gain: 0.5 }); add('probe', 33, 2, { ch: 1 }); note('Open Keys and tap a note: the LED inside the vactrol opens the gate', 0, -5, 1.2);
-  }) },
+  }, 'lpg') },
   { id: 'filter', group: 2, name: 'OTA low-pass filter', text: 'LM13700 state-variable filter with cutoff and resonance knobs.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, label, note }) => {
     add('lm13700', 20, 20); wire([24, 20], [24, 22], [26, 22]); wire([26, 22], [26, 20]); wire([25, 20], [25, 25]); add('v-12', 25, 25, {}, 2); wire([26, 22], [29, 22]); C([29, 22], [32, 22], 4.7e-9); gnd(32, 22); wire([27, 20], [35, 20]); label('BP', 33, 20); R([35, 20], [35, 24], 1e4); add('v-12', 35, 24, {}, 2);
     wire([24, 17], [24, 14], [26, 14]); wire([26, 14], [26, 17]); wire([26, 14], [29, 14]); C([29, 14], [32, 14], 4.7e-9); gnd(32, 14); wire([27, 17], [44, 17]); label('LP', 36, 17); R([40, 17], [40, 21], 1e4); add('v-12', 40, 21, {}, 2); wire([25, 17], [25, 11]); add('v+12', 25, 11);
@@ -72,7 +86,7 @@ export const EXAMPLES = [
     wire([30, 33], [30, 40]); R([30, 40], [30, 44], 47e3); wire([30, 44], [30, 46], [38, 46], [38, 43]); add('pot', 36, 43, { r: 1e4, pos: 0.85 }); label('BP', 36, 43, 2); gnd(40, 43); note('Resonance', 36.2, 38);
     add('pot', 2, 20, { r: 1e5, pos: 0.12, taper: 'lin' }); add('v-12', 2, 20, {}, 2); add('v+12', 6, 20, {}, 2); wire([4, 20], [4, 25], [8, 25]); label('CUT', 8, 25, 1); note('Cutoff', 2.6, 15);
     add('fgen', 0, 33, { wave: 'saw', f: 55, amp: 8 }); wire([0, 33], [0, 35], [6, 35]); label('IN', 6, 35, 1); add('audio-out', 44, 17, { gain: 0.4 }); add('probe', 42, 17, { ch: 1 }); note('Sweep the Cutoff knob', 0, 9, 1.4);
-  }) },
+  }, 'filter') },
   { id: 'vcf', group: 2, name: 'AS3320 low-pass filter', text: 'Four-pole filter with cutoff and resonance knobs, from the datasheet circuit.', make: () => sheet('symbols', ({ add, two, wire, R, C, E, gnd, label, note }) => {
     add('as3320', 26, 20);
     [['IN1', 26, 22, 3], ['IN2', 27, 24, 3], ['OUT2', 31, 28, 1], ['OUT1', 32, 26, 1], ['VRES', 33, 24, 1], ['IRES', 34, 22, 1]].forEach(([t, x, y, r]) => { wire([x, 20], [x, y]); label(t, x, y, r); });
@@ -85,28 +99,28 @@ export const EXAMPLES = [
     add('pot', 46, 31, { r: 1e5, pos: 0.4, taper: 'lin' }); gnd(46, 31); add('v+12', 50, 31, {}, 2); wire([48, 31], [48, 35]); R([48, 35], [52, 35], 1e5); label('IRES', 52, 35, 1); note('Resonance', 46.2, 26);
     label('OUT4', 26, 40, 3); E([26, 40], [30, 40], 1e-6); wire([30, 40], [42, 40]); R([33, 40], [33, 44], 51e3); label('VRES', 33, 44, 2); add('probe', 38, 40, { ch: 1 }); add('audio-out', 42, 40, { gain: 0.4 });
     note('Turn up Resonance, then sweep Cutoff', -14, 0, 1.4);
-  }) },
-  { id: 'adsr', group: 3, keys: true, name: 'AS3310 envelope and VCA', text: 'Play the gate from the Keys panel. Four knobs shape each note through a V2164.', make: () => sheet('symbols', ({ add, two, wire, R, C, gnd, label, opamp, note }) => {
+  }, 'vcf') },
+  { id: 'adsr', group: 3, keys: true, name: 'AS3310 envelope and VCA', text: 'Play the gate from the Keys panel. Four knobs shape each note through a V2164.', make: () => sheet('symbols', ({ add, two, wire, R, C, gnd, label, opamp, note, group }) => {
     add('probe', 86, 35, { ch: 2 }); add('keyboard', 4, 22); wire([5, 22], [5, 26]); wire([5, 26], [9, 26]); label('GATE', 9, 26, 1); R([7, 26], [7, 30], 1e4); gnd(7, 30);
     add('as3310', 20, 20); wire([20, 20], [20, 22]); C([20, 22], [16, 22], 3.9e-8); gnd(16, 22); wire([21, 20], [21, 24]); label('ENV', 21, 24, 3); wire([23, 20], [23, 26]); label('GATE', 23, 26, 3); wire([24, 20], [24, 29]); C([24, 29], [20, 29], 3e-9); label('GATE', 20, 29, 3);
     wire([25, 20], [25, 26]); R([25, 26], [29, 26], 470); add('v-12', 29, 26, {}, 1); wire([26, 20], [26, 23]); gnd(26, 23); wire([27, 20], [27, 22]); C([27, 22], [31, 22], 1e-8); gnd(31, 22);
     wire([21, 17], [21, 13]); label('ATTACK', 21, 13, 3); wire([22, 17], [22, 15]); gnd(22, 15, 2); wire([23, 17], [23, 11]); label('RELEASE', 23, 11, 3); wire([24, 17], [24, 9]); label('DECAY', 24, 9, 3);
     wire([25, 17], [25, 7]); add('v+12', 25, 7); wire([26, 17], [26, 11]); R([26, 11], [30, 11], 24e3); label('ENV', 30, 11, 1); wire([27, 17], [27, 14]); label('SUSTAIN', 27, 14, 1);
-    [['ATTACK', 0.35, 38], ['DECAY', 0.6, 54], ['RELEASE', 0.6, 70]].forEach(([t, pos, x]) => { add('pot', x, 10, { r: 1e4, pos, taper: 'lin' }); gnd(x, 10); add('v-12', x + 4, 10, {}, 2); wire([x + 2, 10], [x + 2, 14]); R([x + 2, 14], [x + 6, 14], 24e3); wire([x + 6, 14], [x + 9, 14]); label(t, x + 9, 14, 1); R([x + 7, 14], [x + 7, 18], 470); gnd(x + 7, 18); note(t[0] + t.slice(1).toLowerCase(), x + 0.6, 5); });
-    add('pot', 86, 10, { r: 1e4, pos: 0.8, taper: 'lin' }); gnd(86, 10); add('v+5', 90, 10, {}, 2); wire([88, 10], [88, 14]); label('SUSTAIN', 88, 14, 1); note('Sustain', 86.6, 5);
+    [['ATTACK', 0.35, 38], ['DECAY', 0.6, 54], ['RELEASE', 0.6, 70]].forEach(([t, pos, x]) => { const i = (x - 38) / 16; group('knobs', [add('pot', x, 10, { r: 1e4, pos, taper: 'lin' }), 4 + i * 9, 0]); gnd(x, 10); add('v-12', x + 4, 10, {}, 2); wire([x + 2, 10], [x + 2, 14]); group('knobs', [R([x + 2, 14], [x + 6, 14], 24e3), 6 + i * 9, 3, 1]); wire([x + 6, 14], [x + 9, 14]); label(t, x + 9, 14, 1); R([x + 7, 14], [x + 7, 18], 470); gnd(x + 7, 18); note(t[0] + t.slice(1).toLowerCase(), x + 0.6, 5); });
+    group('knobs', [add('pot', 86, 10, { r: 1e4, pos: 0.8, taper: 'lin' }), 31, 0]); gnd(86, 10); add('v+5', 90, 10, {}, 2); wire([88, 10], [88, 14]); label('SUSTAIN', 88, 14, 1); note('Sustain', 86.6, 5);
     label('ENV', 38, 30, 3); wire([38, 30], [42, 30]); add('probe', 40, 30, { ch: 1 }); R([42, 30], [46, 30], 1e5); wire([46, 30], [50, 30]); R([47, 30], [47, 34], 24e4); add('v-12', 47, 34, {}, 2); opamp(50, 30); gnd(50, 32); wire([49, 30], [49, 26]); R([49, 26], [53, 26], 47e3); wire([53, 26], [55, 26], [55, 31]); wire([54, 31], [55, 31]); wire([55, 31], [58, 31]); label('VC', 58, 31, 1);
     add('v2164', 66, 30); wire([66, 27], [66, 25]); add('v+12', 66, 25); wire([73, 27], [73, 25]); add('v-12', 73, 25); gnd(73, 30); add('fgen', 60, 38, { wave: 'saw', f: 110, amp: 10 }); wire([60, 38], [60, 41], [67, 41], [67, 38]); R([67, 34], [67, 38], 3e4); wire([67, 30], [67, 34]); wire([68, 30], [68, 43]); label('VC', 68, 43, 3);
     wire([69, 30], [69, 34], [78, 34]); opamp(78, 34); gnd(78, 36); wire([76, 34], [76, 30]); R([76, 30], [80, 30], 3e4); wire([80, 30], [83, 30], [83, 35]); wire([82, 35], [83, 35]); wire([83, 35], [90, 35]); add('audio-out', 90, 35, { gain: 0.5 });
     note('Open Keys and hold a note. Knobs turn right for longer times.', 4, 0, 1.5);
-  }) },
-  { id: 'seq', group: 3, name: 'Four-step sequencer', text: 'CD4017 steps through four knobs and plays a 555.', make: () => sheet('symbols', ({ add, two, wire, R, C, gnd, label, opamp, note }) => {
+  }, 'adsr') },
+  { id: 'seq', group: 3, name: 'Four-step sequencer', text: 'CD4017 steps through four knobs and plays a 555.', make: () => sheet('symbols', ({ add, two, wire, R, C, gnd, label, opamp, note, group }) => {
     add('4017', 10, 10); wire([11, 7], [11, 4], [16, 4], [16, 7]); add('fgen', 6, 2, { wave: 'square', f: 5, amp: 12, off: 6 }); wire([12, 7], [12, 3], [6, 3], [6, 2]); gnd(13, 7, 2); wire([10, 7], [10, 6], [8, 6]); add('v+12', 8, 6); gnd(17, 10); note('Tempo: click the generator', 11, -1);
     wire([11, 10], [11, 12], [6, 12]); label('S2', 6, 12, 3); wire([12, 10], [12, 14], [6, 14]); label('S1', 6, 14, 3); wire([13, 10], [13, 14], [20, 14]); label('S3', 20, 14, 1); wire([16, 10], [16, 12], [20, 12]); label('S4', 20, 12, 1);
-    [0.55, 0.8, 0.45, 0.65].forEach((pos, i) => { const x = i * 8; add('pot', x, 24, { r: 1e5, pos }); gnd(x, 24); label('S' + (i + 1), x + 4, 24, 2); wire([x + 2, 24], [x + 2, 27]); two('1n4148', [x + 2, 27], [x + 2, 30]); }); wire([2, 30], [40, 30]); R([36, 30], [36, 34], 1e6); gnd(36, 34);
+    [0.55, 0.8, 0.45, 0.65].forEach((pos, i) => { const x = i * 8, q = add('pot', x, 24, { r: 1e5, pos }); gnd(x, 24); label('S' + (i + 1), x + 4, 24, 2); wire([x + 2, 24], [x + 2, 27]); group('knobs', [q], [two('1n4148', [x + 2, 27], [x + 2, 30])]); }); wire([2, 30], [40, 30]); R([36, 30], [36, 34], 1e6); gnd(36, 34);
     opamp(40, 28); wire([40, 28], [40, 25], [45, 25], [45, 29]); wire([44, 29], [45, 29]); wire([45, 29], [47, 29], [47, 20], [55, 20], [55, 27]);
     add('ne555', 52, 30); gnd(52, 30); wire([53, 30], [53, 33], [50, 33]); wire([50, 33], [50, 35]); wire([54, 30], [54, 35]); R([54, 35], [50, 35], 47e3); C([50, 35], [50, 38], 2.2e-8); gnd(50, 38); wire([54, 27], [54, 22], [49, 22], [49, 33], [50, 33]); wire([52, 27], [52, 26]); add('v+12', 52, 26); wire([55, 30], [58, 30]); add('v+12', 58, 30);
     wire([54, 35], [63, 35]); add('audio-out', 63, 35, { gain: 0.2 }); add('probe', 59, 35, { ch: 1 }); add('probe', 46, 29, { ch: 2 }); note('Each knob sets one note (higher voltage = lower pitch here)', 0, 40, 1.3);
-  }) },
+  }, 'seq') },
   { id: 'echo', group: 2, name: 'PT2399 echo', text: 'Beeps from a CD4093 into a digital delay, wired as in the datasheet.', make: () => sheet('symbols', ({ add, wire, R, C, E, gnd, note }) => {
     add('fgen', -27, 16, { wave: 'square', f: 0.7, amp: 5, off: 2.5, duty: 0.1 }); wire([-27, 16], [-27, 17], [-20, 17], [-20, 14]); add('4093', -20, 14); wire([-19, 14], [-19, 20]); C([-19, 20], [-19, 23], 1e-7); gnd(-19, 23); R([-19, 20], [-15, 20], 22e3); wire([-15, 20], [-15, 16]); wire([-15, 16], [-18, 16], [-18, 14]); gnd(-14, 14); wire([-20, 11], [-20, 9]); add('v+5', -20, 9);
     wire([-15, 16], [-10, 16]); R([-10, 16], [-10, 12], 47e3); wire([-10, 12], [-6, 12]); R([-8, 12], [-8, 16], 1e4); gnd(-8, 16); E([-3, 12], [-6, 12], 4.7e-6); R([1, 12], [-3, 12], 15e3);
@@ -115,147 +129,147 @@ export const EXAMPLES = [
     wire([17, 17], [20, 17]); wire([16, 17], [16, 15], [20, 15]); C([20, 17], [20, 15], 1e-7); wire([15, 17], [15, 13], [20, 13]); wire([14, 17], [14, 11], [22, 11]); C([20, 13], [20, 11], 1e-7); R([22, 11], [26, 11], 1e4); wire([13, 17], [13, 8], [22, 8]); R([22, 8], [26, 8], 1e4); wire([12, 17], [12, 5], [22, 5]); R([22, 5], [26, 5], 15e3); C([20, 8], [20, 5], 5.6e-10); wire([26, 11], [27, 11]); wire([27, 11], [27, 5], [26, 5]); wire([26, 8], [27, 8]); C([27, 11], [27, 14], 3.3e-9); gnd(27, 14);
     wire([20, 5], [20, 2], [22, 2]); R([22, 2], [26, 2], 5600); C([26, 2], [26, -1], 1e-8); gnd(26, -1, 2); wire([26, 2], [28, 2]); E([28, 2], [31, 2], 1e-5); add('pot', 35, 2, { r: 5e4, pos: 0.7 }, 2); gnd(35, 2, 2); note('Repeats', 31.6, 7.2); wire([33, 2], [33, -4], [8, -4]); R([8, -4], [4, -4], 18e3); E([1, -4], [4, -4], 4.7e-6); wire([1, -4], [1, 9]);
     wire([11, 9], [11, -8], [34, -8]); E([34, -8], [37, -8], 1e-5); wire([37, -8], [41, -8]); add('audio-out', 41, -8, { gain: 2 }); add('probe', 39, -8, { ch: 1 });
-  }) },
+  }, 'echo') },
   // ---- first steps
   { id: 'led', group: 0, dc: true, name: 'LED and resistor', text: 'Your first circuit. Flip the switch, then try a different resistor.', make: () => sheet('real', ({ add, two, wire, R, note }) => {
     add('breadboard-half', 0, 0); add('battery', -6, -4).ends = [[7, 4], [7, 5]]; wire([3, 0], [3, 3], RED); add('switch', 3, 4, { on: 1 }); R([6, 6], [11, 6], 470); two('led', [11, 4], [14, 4]); wire([14, 3], [14, 1], BLK);
     add('dmm', 19, -8, { mode: 'vdc' }).ends = [[-8, 15], [-5, 15]]; note('The meter shows the voltage across the LED.', 0, 20, 1.1); note('Click the resistor and change its value to see the brightness move.', 0, 21.8, 1.1);
-  }) },
+  }, 'led') },
   { id: 'divider', group: 0, dc: true, name: 'Voltage divider and knob', text: 'Two resistors split 9 V in half. A knob does the same, but adjustable.', make: () => sheet('real', ({ add, wire, R, note }) => {
     add('breadboard-half', 0, 0); add('battery', -6, -4).ends = [[7, 4], [7, 5]]; wire([28, 0], [28, 16], RED); wire([27, 1], [27, 17], BLK);
     R([4, 0], [4, 4], 1e4); wire([4, 6], [8, 6]); R([8, 4], [8, 1], 1e4); add('dmm', 7, -10).ends = [[-3, 15], [4, 11]]; add('pot', 18, 21, { r: 1e4, pos: 0.5 }, 2); wire([18, 21], [17, 17], BLK); wire([14, 21], [14, 16], RED); wire([16, 21], [16, 12]);
     add('dmm', 21, -10).ends = [[-5, 21], [4, 11]]; note('Left meter: the resistors. Right meter: the knob.', 0, 27.5, 1.1);
-  }) },
+  }, 'divider') },
   { id: 'rc', group: 0, name: 'RC filter: see it and hear it', text: 'One resistor and one capacitor dull a bright saw wave. Compare both scope lines.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, note }) => {
     add('fgen', 0, 10, { wave: 'saw', f: 220, amp: 8 }); wire([0, 10], [0, 12], [6, 12]); add('probe', 2, 12, { ch: 2 }); R([6, 12], [10, 12], 1000); wire([10, 12], [12, 12]); add('pot', 12, 12, { r: 5e4, pos: 0.35 }); wire([14, 12], [14, 14], [20, 14]); C([20, 14], [20, 18], 2.2e-8); gnd(20, 18); wire([20, 14], [27, 14]);
     add('probe', 24, 14, { ch: 1 }); add('audio-out', 27, 14, { gain: 0.6 }); note('Turn the knob: more resistance means a duller sound', 0, 3, 1.3);
-  }) },
+  }, 'rc') },
   { id: 'preamp', group: 0, name: 'One-transistor amplifier', text: 'A BC547 makes a small signal about 30 times bigger, and turns it upside down.', make: () => sheet('symbols', ({ add, wire, R, C, E, gnd, note }) => {
     add('fgen', -4, 9, { wave: 'sine', f: 220, amp: 0.1 }); wire([-4, 9], [-4, 11], [2, 11], [2, 9]); add('probe', -4, 11, { ch: 2 }); C([2, 9], [4, 9], 1e-6); wire([4, 9], [7, 9]); R([7, 5], [7, 9], 1e5); add('psu', 7, 5, { v: 9 }); R([7, 9], [7, 13], 22e3); gnd(7, 13); wire([7, 9], [10, 9]);
     add('bc547', 10, 8, {}, 1); wire([10, 8], [10, 6]); R([10, 2], [10, 6], 4700); add('psu', 10, 2, { v: 9 }); wire([10, 10], [10, 12]); R([10, 12], [10, 15], 100); R([10, 15], [10, 19], 820); gnd(10, 19); wire([10, 15], [15, 15]); E([15, 15], [15, 19], 1e-4); gnd(15, 19);
     wire([10, 6], [14, 6]); E([14, 6], [17, 6], 1e-5); wire([17, 6], [21, 6]); R([21, 6], [21, 10], 1e5); gnd(21, 10); wire([21, 6], [26, 6]); add('probe', 24, 6, { ch: 1 }); add('audio-out', 26, 6, { gain: 0.8 }); note('Raise the generator level until the top of the wave flattens', -4, -2, 1.3);
-  }) },
+  }, 'preamp') },
   // ---- sound sources
   { id: 'punk', group: 1, name: 'Punk console (breadboard)', text: 'The famous stepped-tone noise maker, on one 556 timer with two knobs.', make: () => sheet('real', ({ add, wire, R, C, E, note }) => {
     add('breadboard-half', 0, 0); add('battery', -7, -4).ends = [[8, 4], [8, 5]]; wire([28, 0], [28, 16], RED); wire([27, 1], [27, 17], BLK); add('ne556', 8, 10); wire([8, 6], [8, 0], RED); wire([12, 6], [11, 0], RED); wire([11, 13], [11, 16], RED); wire([14, 13], [14, 17], BLK);
     R([3, 12], [8, 12], 1000); wire([3, 13], [9, 13]); wire([9, 11], [13, 11]); C([9, 14], [9, 17], 1e-8); R([6, 14], [8, 14], 1000); add('pot', 6, 21, { r: 5e5, pos: 0.25 }, 2); wire([6, 13], [6, 21]); wire([4, 21], [4, 16], RED);
     wire([12, 12], [14, 5]); wire([9, 5], [10, 5]); C([10, 3], [10, 1], 1e-7); R([4, 4], [9, 4], 1000); add('pot', 2, -3, { r: 5e5, pos: 0.12 }); wire([2, -3], [4, 3]); wire([4, -3], [4, 0], RED);
     E([13, 4], [17, 4], 1e-5); R([17, 6], [17, 1], 1e4); add('probe', 17, 3, { ch: 1 }); add('audio-out', 34, 8, { gain: 0.4 }); wire([17, 7], [34, 8]); wire([37, 8], [26, 1], BLK); note('Bottom knob: pitch.  Top knob: tone steps.', 0, 27.5, 1.2);
-  }) },
+  }, 'punk') },
   { id: 'kick', group: 1, name: 'Kick drum', text: 'A pulse makes one op-amp ring like a drum skin. The knob tunes it.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, opamp, note }) => {
     add('fgen', 0, 10, { wave: 'square', f: 2, amp: 10, off: 5, duty: 0.02 }); wire([0, 10], [0, 12], [6, 12], [6, 10]); R([6, 10], [10, 10], 15e4); wire([10, 10], [13, 10]); C([13, 10], [16, 10], 4.7e-8); wire([16, 10], [18, 10]); wire([18, 10], [20, 10]); opamp(20, 10); gnd(20, 12);
     wire([18, 10], [18, 4]); R([18, 4], [22, 4], 1e6); wire([22, 4], [26, 4]); wire([26, 4], [26, 11]); wire([24, 11], [26, 11]); wire([13, 10], [13, 1]); C([13, 1], [17, 1], 4.7e-8); wire([17, 1], [26, 1], [26, 4]);
     wire([13, 10], [13, 12]); R([13, 12], [13, 16], 1000); wire([13, 16], [13, 18]); add('pot', 13, 18, { r: 1e4, pos: 0.25 }, 2); gnd(11, 18, 2); wire([26, 11], [32, 11]); add('probe', 29, 11, { ch: 1 }); add('audio-out', 32, 11, { gain: 1 }); note('Tune', 10, 23.4); note('Change the 1 M resistor for a longer or shorter boom', 0, -3, 1.3);
-  }) },
+  }, 'kick') },
   // ---- shaping sound
   { id: 'mixer', group: 2, name: 'Three-channel mixer', text: 'An op-amp adds three voices. Each has its own level knob.', make: () => sheet('symbols', ({ add, wire, R, gnd, opamp, note }) => {
     [[8, 110, 'saw'], [20, 164.8, 'square'], [32, 220.5, 'triangle']].forEach(([y, f, wave], i) => { add('fgen', 0, y, { wave, f, amp: 6 }); add('pot', 6, y, { r: 1e4, pos: 0.6 }); gnd(6, y); wire([0, y], [0, y + 3], [10, y + 3], [10, y]); wire([8, y], [8, y + 1], [13, y + 1]); R([13, y + 1], [17, y + 1], 1e5); wire([17, y + 1], [20, y + 1]); note('Level ' + (i + 1), 6.4, y - 4.9); });
     wire([20, 9], [20, 21]); wire([20, 21], [20, 33]); wire([20, 21], [24, 21]); wire([24, 21], [26, 21]); opamp(26, 21); gnd(26, 23); wire([24, 21], [24, 17]); R([24, 17], [28, 17], 1e5); wire([28, 17], [31, 17], [31, 22]); wire([30, 22], [31, 22]); wire([31, 22], [37, 22]); add('probe', 34, 22, { ch: 1 }); add('audio-out', 37, 22, { gain: 0.5 });
-  }) },
+  }, 'mixer') },
   { id: 'folder', group: 2, name: 'Wavefolder', text: 'Two stages bend the peaks of a triangle back on themselves for bright, metallic tones.', make: () => sheet('symbols', ({ add, two, wire, R, gnd, opamp, note }) => {
     add('fgen', -14, 10, { wave: 'triangle', f: 110, amp: 10 }); add('pot', -8, 10, { r: 1e4, pos: 0.8 }); gnd(-8, 10); wire([-14, 10], [-14, 13], [-4, 13], [-4, 10]); wire([-6, 10], [-6, 11], [0, 11], [0, 10]); note('Fold amount', -8, 5);
     [[0, 'led'], [15, '1n4148']].forEach(([x, d]) => { R([x, 10], [x + 4, 10], 1e4); wire([x + 4, 10], [x + 5, 10]); wire([x + 5, 10], [x + 6, 10]); opamp(x + 6, 10); wire([x, 10], [x, 14]); R([x, 14], [x + 4, 14], 1e4); wire([x + 4, 14], [x + 6, 14]); wire([x + 6, 14], [x + 6, 12]); wire([x + 6, 14], [x + 8, 14]); two(d, [x + 4, 14], [x + 4, 18]); gnd(x + 4, 18); two(d, [x + 8, 18], [x + 8, 14]); gnd(x + 8, 18); wire([x + 5, 10], [x + 5, 6]); R([x + 5, 6], [x + 9, 6], 1e4); wire([x + 9, 6], [x + 12, 6], [x + 12, 11]); wire([x + 10, 11], [x + 12, 11]); });
     wire([12, 11], [15, 11], [15, 10]); wire([27, 11], [33, 11]); add('probe', 30, 11, { ch: 1 }); add('probe', -6, 11, { ch: 2 }); add('audio-out', 33, 11, { gain: 2 }); note('Swap the LEDs for diodes to fold earlier', -14, 1, 1.3);
-  }) },
+  }, 'folder') },
   { id: 'fuzz', group: 2, name: 'Two-transistor fuzz', text: 'A 1960s-style fuzz. Load your own guitar recording with the Audio player part.', make: () => sheet('symbols', ({ add, wire, R, C, E, gnd, note }) => {
     add('fgen', -5, 9, { wave: 'sine', f: 110, amp: 0.3 }); wire([-5, 9], [-5, 11], [2, 11], [2, 9]); E([6, 9], [2, 9], 2.2e-6); wire([6, 9], [10, 9]); add('bc547', 10, 8, {}, 1); gnd(10, 10); wire([10, 8], [10, 7]); wire([10, 7], [18, 7]); R([10, 3], [10, 7], 33e3); add('psu', 10, 3, { v: 9 }); add('bc547', 18, 6, {}, 1);
     wire([6, 9], [6, 14]); R([6, 14], [10, 14], 1e5); wire([10, 14], [18, 14]); wire([18, 8], [18, 14]); wire([18, 14], [18, 17]); add('pot', 18, 17, { r: 1000, pos: 0.9 }, 2); gnd(14, 17, 1); wire([16, 17], [16, 15], [10, 15]); E([10, 15], [10, 19], 2.2e-5); gnd(10, 19); note('Fuzz', 15, 22.4);
     R([18, 2], [18, 6], 8200); add('psu', 18, 2, { v: 9 }); wire([18, 6], [23, 6]); C([23, 6], [26, 6], 1e-7); wire([26, 6], [30, 6], [30, 13]); add('pot', 26, 13, { r: 1e5, pos: 0.5 }); gnd(26, 13); note('Volume', 26.2, 8.1); wire([28, 13], [28, 15], [35, 15]); add('probe', 32, 15, { ch: 1 }); add('audio-out', 35, 15, { gain: 0.8 });
-  }) },
+  }, 'fuzz') },
   { id: 'speaker', group: 2, name: 'LM386 speaker amplifier', text: 'Drives a real 8 ohm speaker from 9 V. Good for a finished synth.', make: () => sheet('symbols', ({ add, two, wire, R, C, E, gnd, note }) => {
     add('fgen', -4, 14, { wave: 'saw', f: 110, amp: 0.5 }); add('pot', 4, 14, { r: 1e4, pos: 0.4 }); gnd(4, 14); wire([-4, 14], [-4, 18], [8, 18], [8, 14]); wire([6, 14], [6, 16], [12, 16], [12, 10]); add('lm386', 10, 10); gnd(11, 10); gnd(13, 10); wire([12, 7], [12, 4]); add('psu', 12, 4, { v: 9 }); note('Volume', 4.2, 9.1);
     wire([13, 7], [13, 5], [17, 5]); wire([17, 5], [17, 8]); R([17, 8], [17, 12], 10); C([17, 12], [17, 16], 4.7e-8); gnd(17, 16); E([17, 5], [21, 5], 2.2e-4); wire([21, 5], [25, 5]); two('speaker', [25, 5], [25, 9], { gain: 0.6 }); gnd(25, 9); add('probe', 23, 5, { ch: 1 }); note('The scope shows what the speaker gets', -4, 0, 1.3);
-  }) },
+  }, 'speaker') },
   // ---- movement
   { id: 'tremolo', group: 3, tdiv: 0.05, name: 'Vactrol tremolo', text: 'A slow wave drives a light inside a vactrol, which pulses the volume.', make: () => sheet('symbols', ({ add, wire, R, gnd, note }) => {
     add('fgen', 0, 6, { wave: 'saw', f: 220, amp: 8 }); wire([0, 6], [0, 8], [6, 8]); R([6, 8], [10, 8], 1e4); wire([10, 8], [18, 8]); wire([18, 8], [18, 13]); add('vactrol', 14, 16); gnd(18, 16); gnd(14, 13, 2); wire([14, 16], [14, 18]); R([10, 18], [14, 18], 1000); wire([10, 18], [0, 18], [0, 16]); add('fgen', 0, 16, { wave: 'sine', f: 4, amp: 6, off: 2.5 });
     wire([18, 8], [25, 8]); add('probe', 22, 8, { ch: 1 }); add('audio-out', 25, 8, { gain: 0.7 }); note('Click the lower generator to change speed and shape', 0, -1, 1.3);
-  }) },
+  }, 'tremolo') },
   { id: 'random', group: 3, name: 'Random notes (sample and hold)', text: 'Noise is sampled six times a second and held to play a 555 oscillator.', make: () => sheet('symbols', ({ add, wire, R, C, gnd, note }) => {
     add('fgen', 0, 4, { wave: 'square', f: 6, amp: 5, off: 2.5, duty: 0.1 }); wire([0, 4], [0, 6], [10, 6], [10, 7]); add('fgen', 0, 16, { wave: 'noise', amp: 20, off: 6 }); wire([0, 16], [0, 18], [4, 18]); R([4, 18], [8, 18], 1e4); C([8, 18], [8, 22], 1e-8); gnd(8, 22); wire([8, 18], [12, 18], [12, 10]); add('lf398', 10, 10); wire([10, 10], [10, 12], [8, 12]); add('v+12', 8, 12, {}, 3); wire([13, 10], [13, 12]); add('v-12', 13, 12, {}, 2); gnd(11, 7, 2); wire([12, 7], [12, 2]); C([12, 2], [16, 2], 1e-8); gnd(16, 2);
     wire([13, 7], [13, 5], [20, 5]); wire([20, 5], [29, 5], [29, 13]); add('probe', 20, 5, { ch: 2 }); add('ne555', 26, 16); gnd(26, 16); wire([27, 16], [27, 19], [24, 19]); wire([24, 19], [24, 21]); wire([28, 16], [28, 21]); R([28, 21], [24, 21], 47e3); C([24, 21], [24, 24], 2.2e-8); gnd(24, 24); wire([28, 13], [28, 8], [23, 8], [23, 19], [24, 19]); wire([26, 13], [26, 12]); add('v+12', 26, 12); wire([29, 16], [32, 16]); add('v+12', 32, 16);
     wire([28, 21], [37, 21]); add('probe', 34, 21, { ch: 1 }); add('audio-out', 37, 21, { gain: 0.2 }); note('Upper generator: speed.  Lower generator: how wild the notes are', 0, -4, 1.3);
-  }) },
+  }, 'random') },
   // ---- sequencers and CV, with front panels
   { id: 'seq8', group: 4, tdiv: 0.2, name: '8-step CV and gate sequencer', text: 'Up and down, 1 to 8 steps, a gate switch per step, clock and reset inputs. CD4516, CD4028 and DG408.', make: () => sheet('symbols', s => {
-    const { fan, note, panel, add } = s, k = clock(s, 0, 0), W = EIGHT.map(i => 'V' + (i + 1)), Y = EIGHT.map(i => 'STEP' + (i + 1)), R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r });
-    note('Counter: which step', 38, -12, 1.3); fan('4516', 40, 0, ['gnd', '', 'gnd', 'gnd', 'gnd', 'A', '', 'gnd', 'RST', 'DIR', 'B', 'gnd', 'gnd', 'C', 'CK', '+12']); const dir = fan('spdt', 41, 17, ['+12', 'DIR', 'gnd']); R(41, 26, 'RST', 'gnd', 1e5);
-    note('One output per step', 66, -12, 1.3); fan('4028', 68, 0, [Y[4], Y[2], Y[0], Y[7], '', Y[5], Y[6], 'gnd', '', 'A', 'gnd', 'C', 'B', Y[1], Y[3], '+12']);
+    const { fan, note, panel, add, group } = s, k = clock(s, 0, 0, { at: [-14, 36] }), W = EIGHT.map(i => 'V' + (i + 1)), Y = EIGHT.map(i => 'STEP' + (i + 1)), R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r });
+    note('Counter: which step', 38, -12, 1.3); const u2 = fan('4516', 40, 0, ['gnd', '', 'gnd', 'gnd', 'gnd', 'A', '', 'gnd', 'RST', 'DIR', 'B', 'gnd', 'gnd', 'C', 'CK', '+12']); const dir = fan('spdt', 41, 17, ['+12', 'DIR', 'gnd']); R(41, 26, 'RST', 'gnd', 1e5);
+    note('One output per step', 66, -12, 1.3); const u3 = fan('4028', 68, 0, [Y[4], Y[2], Y[0], Y[7], '', Y[5], Y[6], 'gnd', '', 'A', 'gnd', 'C', 'B', Y[1], Y[3], '+12']);
     const len = fan('rotary', 67, 17, ['LEN', ...Y.slice(1)], { on: 8 }); fan('1n4148', 41, 29, ['LEN', 'RST']); const rj = fan('jack', 42, 38, ['RIN', 'gnd', 'gnd'], { text: 'RESET' }); fan('1n4148', 41, 48, ['RIN', 'RST']); const rb = fan('button', 42, 54, ['+12', 'RST']);
-    note('Picks the knob for this step', 94, -12, 1.3); fan('dg408', 96, 0, ['A', '+12', '-12', W[0], W[1], W[2], W[3], 'MUX', W[7], W[6], W[5], W[4], '+12', 'gnd', 'C', 'B']); fan('ref02', 98, 24, ['', '+12', '', 'gnd', '', 'REF']); fan('tl072', 98, 41, ['CVO', 'CVO', 'MUX', '-12', 'gnd', 'SPARE', 'SPARE', '+12']);
-    note('Gates', 124, -12, 1.3); fan('4081', 125, 0, ['GSW', 'CKD', 'GAT', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']); R(126, 17, 'GSW', 'gnd', 1e5); R(126, 52, 'CK', 'CKD', 1e4); fan('capacitor', 126, 55, ['CKD', 'gnd'], { c: 1e-8 }); note('Waits for the counter to settle', 124, 59); R(126, 20, 'CVO', 'CV', 1000); R(126, 23, 'GAT', 'GATE', 1000); const cv = fan('jack', 127, 32, ['CV', '', 'gnd'], { dir: 'out', text: 'CV' }), gate = fan('jack', 127, 43, ['GATE', '', 'gnd'], { dir: 'out', text: 'GATE' });
-    note('The eight steps: a pitch knob, a gate switch and a light each', -2, 62, 1.3); const st = EIGHT.map(i => { const x = i * 20; const pot = fan('pot', x, 72, ['gnd', W[i], 'REF'], { r: 1e5, pos: [0.2, 0.35, 0.2, 0.5, 0.283, 0.4, 0.117, 0.45][i] }), sw = fan('switch', x, 84, [Y[i], 'G' + (i + 1)], { on: i === 5 ? 0 : 1 }); fan('1n4148', x, 91, ['G' + (i + 1), 'GSW']); R(x, 95, Y[i], 'L' + (i + 1), 2200); return { pot, sw, led: fan('led', x, 99, ['L' + (i + 1), 'gnd'], { color: 'yellow' }) }; });
+    note('Picks the knob for this step', 94, -12, 1.3); const u4 = fan('dg408', 96, 0, ['A', '+12', '-12', W[0], W[1], W[2], W[3], 'MUX', W[7], W[6], W[5], W[4], '+12', 'gnd', 'C', 'B']), u5 = fan('ref02', 98, 24, ['', '+12', '', 'gnd', '', 'REF']), u6 = fan('tl072', 98, 41, ['CVO', 'CVO', 'MUX', '-12', 'gnd', 'SPARE', 'SPARE', '+12']);
+    note('Gates', 124, -12, 1.3); const u7 = fan('4081', 125, 0, ['GSW', 'CKD', 'GAT', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']); R(126, 17, 'GSW', 'gnd', 1e5); R(126, 52, 'CK', 'CKD', 1e4); fan('capacitor', 126, 55, ['CKD', 'gnd'], { c: 1e-8 }); note('Waits for the counter to settle', 124, 59); R(126, 20, 'CVO', 'CV', 1000); R(126, 23, 'GAT', 'GATE', 1000); const cv = fan('jack', 127, 32, ['CV', '', 'gnd'], { dir: 'out', text: 'CV' }), gate = fan('jack', 127, 43, ['GATE', '', 'gnd'], { dir: 'out', text: 'GATE' });
+    note('The eight steps: a pitch knob, a gate switch and a light each', -2, 62, 1.3); const st = EIGHT.map(i => { const x = i * 20, X = i * 12; const pot = fan('pot', x, 72, ['gnd', W[i], 'REF'], { r: 1e5, pos: [0.2, 0.35, 0.2, 0.5, 0.283, 0.4, 0.117, 0.45][i] }), sw = fan('switch', x, 84, [Y[i], 'G' + (i + 1)], { on: i === 5 ? 0 : 1 }), d = fan('1n4148', x, 91, ['G' + (i + 1), 'GSW']), r = R(x, 95, Y[i], 'L' + (i + 1), 2200), led = fan('led', x, 99, ['L' + (i + 1), 'gnd'], { color: 'yellow' }); group('steps', [pot, X, 0], [sw, X + 6, 6, 2], [d, X + 2, 8, 1], [r, X + 8, 8, 1], [led, X + 8, 12, 1]); return { pot, sw, led }; }); group('', [u2, 20, 36], [u3, 46, 34], [len, 64, 38], [u4, 40, -20], [u5, 100, -12], [u6, 66, -20], [u7, 108, 24], [cv, 82, -18], [gate, 120, 26], [rj, 0, 46], [rb, 8, 46], [dir, 24, 46]);
     add('probe', 130, 20, { ch: 1 }); add('probe', 130, 23, { ch: 2 });
     panel({ hp: 26, title: '8-STEP SEQUENCER' }, [...st.flatMap((q, i) => { const x = 13 + i * 15.2; return [[q.led, 'led', x, 20], [q.pot, 'knob', x, 37, String(i + 1)], [q.sw, 'switch', x, 58, i ? '' : 'GATE']]; }), [k.tempo, 'knob', 16, 87, 'TEMPO', { size: 'l' }], [k.run, 'switch', 40, 88, 'RUN'], [dir, 'switch', 56, 88, 'UP'], [len, 'rotary', 82, 88, 'STEPS'], [rb, 'button', 108, 88, 'RESET'], [k.jack, 0, 16, 114, 'CLOCK'], [rj, 0, 34, 114, 'RESET'], [cv, 0, 98, 114, 'CV'], [gate, 0, 116, 114, 'GATE']], [[cv, '@pitch'], [gate, '@trig']]);
-  }) },
+  }, 'seq8') },
   { id: 'turing', group: 4, tdiv: 0.2, name: 'Random looping sequencer', text: 'A shift register that repeats, mutates or runs wild, set by one knob. CD4094 and DAC0800, after the Turing Machine idea.', make: () => sheet('symbols', s => {
-    const { fan, note, panel, add } = s, k = clock(s, 0, 0, { extra: ['FAST', 'FOUT', 'gnd', '', 'gnd', ''] }), Q = EIGHT.map(i => 'Q' + (i + 1)), R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r });
+    const { fan, note, panel, add, group } = s, k = clock(s, 0, 0, { extra: ['FAST', 'FOUT', 'gnd', '', 'gnd', ''] }), Q = EIGHT.map(i => 'Q' + (i + 1)), R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r });
     R(0, 32, 'FOUT', 'FAST', 1e5); fan('capacitor', 0, 35, ['FAST', 'gnd'], { c: 2.2e-8 }); note('A fast oscillator is the dice', -2, 39);
     note('Chance: compare the dice with the knob', 38, -12, 1.3); fan('lm393', 41, 0, ['RND', 'FAST', 'ODDS', 'gnd', 'gnd', 'ODDS', '', '+12']); const ch = fan('pot', 41, 16, ['OLO', 'ODDS', 'OHI'], { r: 1e5, pos: 0.42 }); R(41, 26, 'OLO', 'gnd', 82e3); R(41, 29, '+12', 'OHI', 82e3); R(41, 32, '+12', 'RND', 1e4);
     note('Flip the looped bit, or not', 66, -12, 1.3); fan('4070', 68, 0, ['LOOP', 'RND', 'DIN', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']); const len = fan('rotary', 67, 17, ['LOOP', ...Q], { on: 8 });
     note('Eight bits of memory', 94, -12, 1.3); fan('4094', 96, 0, ['+12', 'DIN', 'CK', Q[0], Q[1], Q[2], Q[3], 'gnd', '', '', Q[7], Q[6], Q[5], Q[4], '+12', '+12']); R(96, 46, 'CK', 'CKD', 1e4); fan('capacitor', 96, 49, ['CKD', 'gnd'], { c: 1e-8 }); fan('4081', 97, 26, ['Q1', 'CKD', 'GAT', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']);
     note('Bits to volts', 124, -12, 1.3); fan('dac0800', 126, 0, ['gnd', 'gnd', '-12', 'IO', ...Q, '+12', 'IREF', 'gnd', 'CMP']); fan('capacitor', 128, 18, ['CMP', '-12'], { c: 1e-7 }); R(128, 21, 'REF', 'IREF', 5000); fan('ref02', 128, 34, ['', '+12', '', 'gnd', '', 'REF']);
     note('Range and output', 152, -12, 1.3); fan('tl072', 155, 0, ['DAC', 'IO', 'gnd', '-12', 'SCL', 'CVO', 'CVO', '+12']); R(155, 13, 'IO', 'DAC', 5000); const rng = fan('pot', 155, 21, ['gnd', 'SCL', 'DAC'], { r: 1e5, pos: 0.4 }); R(155, 30, 'CVO', 'CV', 1000); R(155, 33, 'GAT', 'GATE', 1000); const cv = fan('jack', 156, 42, ['CV', '', 'gnd'], { dir: 'out', text: 'CV' }), gate = fan('jack', 156, 53, ['GATE', '', 'gnd'], { dir: 'out', text: 'GATE' });
-    const led = EIGHT.map(i => { R(i * 18, 62, Q[i], 'L' + (i + 1), 2200); return fan('led', i * 18, 66, ['L' + (i + 1), 'gnd'], { color: i ? 'red' : 'green' }); }); add('probe', 159, 30, { ch: 1 }); add('probe', 159, 33, { ch: 2 });
+    const led = EIGHT.map(i => { const r = R(i * 18, 62, Q[i], 'L' + (i + 1), 2200), l = fan('led', i * 18, 66, ['L' + (i + 1), 'gnd'], { color: i ? 'red' : 'green' }); group('lights', [r, 70 + i * 6, 24, 1], [l, 70 + i * 6, 28, 1]); return l; }); add('probe', 159, 30, { ch: 1 }); add('probe', 159, 33, { ch: 2 });
     panel({ hp: 14, title: 'RANDOM LOOP', color: '#17191c' }, [...led.map((q, i) => [q, 'led', 8.5 + i * 7.7, 18]), [ch, 'knob', 35.5, 40, 'CHANCE', { size: 'l', color: '#d9443f' }], [null, 'text', 16, 52, '', { text: 'LOOP', size: 's' }], [null, 'text', 55, 52, '', { text: 'FLIP', size: 's' }], [len, 'rotary', 16, 71, 'LENGTH'], [rng, 'knob', 51, 70, 'RANGE', { color: '#f3f1ea' }], [k.tempo, 'knob', 16, 94, 'TEMPO', { color: '#f3f1ea' }], [k.run, 'switch', 51, 94, 'RUN'], [k.jack, 0, 11, 114, 'CLOCK'], [cv, 0, 40, 114, 'CV'], [gate, 0, 58, 114, 'GATE']], [[cv, '@pitch'], [gate, '@trig']]);
-  }) },
+  }, 'turing') },
   { id: 'clockdiv', group: 4, tdiv: 0.2, name: 'Clock divider and logic', text: 'Halves, quarters and more from any clock, with AND and XOR rhythms. CD4024, CD4081 and CD4070.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, k = clock(s, 0, 0, { run: false, pos: 0.8 }), names = ['DIV2', 'DIV4', 'DIV8', 'DIV16', 'AND', 'XOR'], src = ['D2', 'D4', 'D8', 'D16', 'YA', 'YX'];
     note('Divider', 38, -12, 1.3); fan('4024', 40, 0, ['CKN', 'RST', '', '', '', 'D16', 'gnd', '', 'D8', '', 'D4', 'D2', '', '+12']); fan('resistor', 41, 14, ['RIN', 'RST'], { r: 1e5 }); fan('1n4148', 41, 17, ['gnd', 'RST']); const rj = fan('jack', 42, 26, ['RIN', 'gnd', 'gnd'], { text: 'RESET' });
     note('Logic', 66, -12, 1.3); fan('4081', 68, 0, ['D2', 'D8', 'YA', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']); fan('4070', 68, 28, ['D4', 'D16', 'YX', '', 'gnd', 'gnd', 'gnd', 'gnd', 'gnd', '', '', 'gnd', 'gnd', '+12']);
     note('Every output has a 1 k resistor, a jack and a light', 94, -12, 1.3); const o = names.map((t, i) => { const x = 96 + (i % 3) * 22, y = (i > 2) * 26 - 4; fan('resistor', x, y, [src[i], t], { r: 1000 }); fan('resistor', x, y + 3, [src[i], 'L' + i], { r: 2200 }); return [fan('led', x, y + 6, ['L' + i, 'gnd'], { color: i > 3 ? 'yellow' : 'green' }), fan('jack', x, y + 14, [t, '', 'gnd'], { dir: 'out', text: t })]; }); add('probe', 100, -4, { ch: 1 }); add('probe', 122, 22, { ch: 2 });
     panel({ hp: 8, title: 'DIVIDE', color: '#1f3354' }, [[k.tempo, 'knob', 20.5, 29, 'TEMPO'], [k.jack, 0, 11, 51, 'CLOCK'], [rj, 0, 30, 51, 'RESET'], ...o.flatMap(([l, j], i) => { const x = i % 2 ? 30 : 11, y = 72 + Math.floor(i / 2) * 20; return [[l, 'led', x + 5.5, y - 8.4, '', { size: 's' }], [j, 0, x, y, ['÷2', '÷4', '÷8', '÷16', 'AND', 'XOR'][i]]]; })], [[o[4][1], '@trig'], ['@lfo', '@pitch']]);
-  }) },
+  }, 'clockdiv') },
   { id: 'octave', group: 4, keys: true, name: 'Octave shifter for pitch CV', text: 'Adds exact octaves and a fine tune to a 1 V per octave signal. OPA4172 and REF02.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }); note('Exact 0 to 5 V in 1 V steps', -2, -12, 1.3); fan('ref02', 0, 0, ['', '+12', '', 'gnd', '', 'V5']); [['V5', 'V4'], ['V4', 'V3'], ['V3', 'V2'], ['V2', 'V1'], ['V1', 'gnd']].forEach(([a, b], i) => R(0, 14 + i * 3, a, b, 1000)); const oct = fan('rotary', -2, 34, ['OCT', 'gnd', 'V1', 'V2', 'V3', 'V4', 'V5'], { on: 2, ways: 6 }), fine = fan('pot', 0, 52, ['gnd', 'FIN', 'V5'], { r: 1e5, pos: 0 });
     note('Buffer, add, then turn the right way up', 28, -12, 1.3); fan('opa4172', 30, 0, ['OCB', 'OCB', 'OCT', '+12', 'gnd', 'SUM', 'INV', 'CVO', 'SU2', 'gnd', '-12', 'FIN', 'FIB', 'FIB']); const inp = fan('jack', 32, 18, ['CVIN', 'gnd', 'gnd'], { text: 'CV IN' }); [['CVIN', 'SUM', 1e5], ['OCB', 'SUM', 1e5], ['FIB', 'SUM', 1.2e6], ['SUM', 'INV', 1e5], ['INV', 'SU2', 1e5], ['SU2', 'CV', 1e5]].forEach(([a, b, r], i) => R(31, 28 + i * 3, a, b, r)); R(31, 48, 'CVO', 'CV', 1000);
     const out = fan('jack', 58, 0, ['CV', '', 'gnd'], { dir: 'out', text: 'CV OUT' }), m = add('dmm', 58, 20, { mode: 'vdc' }); PARTS.dmm.pins.forEach((n, i) => i < 2 && (s.wire([58 + n.x, 20 + n.y], [58 + n.x, 24 + n.y]), i ? s.gnd(58 + n.x, 24 + n.y) : s.label('CV', 58 + n.x, 24 + n.y, 3))); add('probe', 35, 48, { ch: 1 }); note('1% resistors are fine for a test; use 0.1% parts in a real build', -2, 66, 1.2);
     panel({ hp: 8, title: 'OCTAVE', color: '#1f4a3c' }, [[m, 'meter', 20.3, 24], [oct, 'rotary', 20.3, 50, 'OCTAVE'], [fine, 'knob', 20.3, 78, 'FINE'], [inp, 0, 11, 112, 'CV IN'], [out, 0, 30, 112, 'CV OUT']], [['@cv', inp], [out, '@pitch'], ['@gate', '@trig']]);
-  }) },
+  }, 'octave') },
   { id: 'ring', group: 1, name: 'Two oscillators and a ring modulator', text: 'A pair of CD4046 oscillators multiplied by an AD633. Metallic drones with CV over both pitches.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), C = (x, y, a, b, c) => fan('capacitor', x, y, [a, b], { c });
     const v = ['A', 'B'].map((t, i) => { const x = i * 46; note('Oscillator ' + t, x - 2, -12, 1.3); fan('4046', x, 0, ['', '', 'gnd', 'SQ' + t, 'gnd', 'CA' + t, 'CB' + t, 'gnd', 'VI' + t, '', 'R1' + t, '', '', 'gnd', '', '+12']); C(x, 18, 'CA' + t, 'CB' + t, 1e-8); R(x, 21, 'R1' + t, 'gnd', 1e5); R(x, 24, 'KN' + t, 'VI' + t, 1e5); R(x, 27, 'CV' + t, 'VI' + t, 1e5); R(x, 30, 'SQ' + t, 'LP' + t, 1e4); C(x, 33, 'LP' + t, 'gnd', 1e-8); C(x, 36, 'LP' + t, 'IN' + t, 1e-6); R(x, 39, 'IN' + t, 'gnd', 1e5); return [fan('pot', x + 18, 8, ['gnd', 'KN' + t, '+12'], { r: 1e4, pos: i ? 0.31 : 0.2 }), fan('jack', x + 19, 22, ['CV' + t, 'gnd', 'gnd'], { text: 'CV ' + t })]; });
     note('Multiply', 90, -12, 1.3); fan('ad633', 92, 0, ['INA', 'gnd', 'INB', 'gnd', '-12', 'gnd', 'RING', '+12']); const vol = fan('pot', 92, 18, ['gnd', 'OUT', 'RING'], { r: 1e4, pos: 0.7 }), out = add('audio-out', 92, 34, { gain: 0.8 }); s.wire([92, 34], [92, 36]); s.label('OUT', 92, 36, 3); add('probe', 92, 36, { ch: 1 });
     panel({ hp: 8, title: 'RING', color: '#7a2430' }, [[v[0][0], 'knob', 20.3, 32, 'PITCH A', { size: 'l' }], [v[1][0], 'knob', 20.3, 62, 'PITCH B', { size: 'l' }], [vol, 'knob', 20.3, 86, 'LEVEL', { size: 's' }], [v[0][1], 0, 8, 112, 'A'], [v[1][1], 0, 20.3, 112, 'B'], [out, 0, 32.6, 112, 'OUT']], [['@lfo', v[1][1]]]);
-  }) },
+  }, 'ring') },
   { id: 'esp32drums', group: 5, tdiv: 0.02, name: 'ESP32 drum machine', text: 'Kick, snare and hi-hat worked out by the sketch and played from an analog output. Change the pattern in the code.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), C = (x, y, a, b, c) => fan('capacitor', x, y, [a, b], { c }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '3V3'], { r: 1e4, pos });
     note('Press Code to see and change the sketch', -2, -32, 1.3); fan('esp32', 0, 0, pinsOf('esp32', { '3V3': '3V3', IO34: 'TEMPO', IO35: 'TUNE', IO32: 'HAT', IO25: 'DAC', IO27: 'CK', IO4: 'BEAT' }), { code: DRUMS });
     note('Knobs', 36, -12, 1.3); const t = knob(38, -6, 'TEMPO', 0.5), k = knob(38, 4, 'TUNE', 0.35), h = knob(38, 14, 'HAT', 0.4);
     note('Smooth the sound, remove its steady voltage', 60, -12, 1.3); R(62, -6, 'DAC', 'FLT', 1000); C(62, -2, 'FLT', 'gnd', 2.2e-8); fan('ecap', 62, 2, ['FLT', 'OUT'], { c: 1e-5 }); R(62, 6, 'OUT', 'gnd', 1e5); const o = fan('jack', 63, 15, ['OUT', '', 'gnd'], { dir: 'out', text: 'OUT' });
-    R(88, -6, 'BEAT', 'BL', 470); const l = fan('led', 88, -2, ['BL', 'gnd'], { color: 'red' }); R(88, 6, 'CK', 'CKO', 1000); const c = fan('jack', 89, 15, ['CKO', '', 'gnd'], { dir: 'out', text: 'CLOCK' }); add('probe', 66, 6, { ch: 1 });
+    R(88, -6, 'BEAT', 'BL', 470); const l = fan('led', 88, -2, ['BL', 'gnd'], { color: 'red' }); R(88, 6, 'CK', 'CKO', 1000); const c = fan('jack', 89, 15, ['CKO', '', 'gnd'], { dir: 'out', text: 'CLOCK' }); add('probe', 62, 6, { ch: 1 });
     panel({ hp: 8, title: 'DRUMS', color: '#17191c' }, [[l, 'led', 20.3, 20], [t, 'knob', 20.3, 37, 'TEMPO', { size: 'l', color: '#d9443f' }], [k, 'knob', 11, 64, 'KICK', { color: '#f3f1ea' }], [h, 'knob', 29.6, 64, 'HAT', { color: '#f3f1ea' }], [c, 0, 11, 110, 'CLOCK'], [o, 0, 29.6, 110, 'OUT']], [[o, '@spk']]);
-  }) },
+  }, 'esp32drums') },
   { id: 'esp32quant', group: 5, tdiv: 0.2, name: 'ESP32 pitch quantiser', text: 'Turns any slow voltage into notes of a scale, with an MCP4822 converter. An LFO plays it here.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '3V3'], { r: 1e4, pos });
     note('Shift −5 to +5 V into 0 to 3.3 V', -32, -12, 1.3); const i = fan('jack', -29, -4, ['CVIN', '', 'gnd'], { text: 'CV IN' }); R(-30, 6, 'CVIN', 'CVS', 1e5); R(-30, 10, '3V3', 'CVS', 66500); R(-30, 14, 'CVS', 'gnd', 196e3);
     fan('esp32', 0, 0, pinsOf('esp32', { '3V3': '3V3', IO34: 'CVS', IO35: 'SCALE', IO32: 'SHIFT', IO5: 'CS', IO18: 'SCK', IO23: 'SDI', IO27: 'TRG' }), { code: QUANT }); note('Knobs', 36, -12, 1.3); const sc = knob(38, -6, 'SCALE', 0.7), sh = knob(38, 5, 'SHIFT', 0.5);
     note('Two accurate voltages', 60, -12, 1.3); fan('mcp4822', 63, 0, ['3V3', 'CS', 'SCK', 'SDI', 'gnd', 'DB', 'gnd', 'DA']); note('4 x A minus 3 x B gives −6 to +6 V', 86, -12, 1.3); fan('tl072', 90, 0, ['OP', 'INV', 'DA', '-12', 'gnd', 'SP', 'SP', '+12']); R(90, 14, 'DB', 'INV', 1e4); R(90, 18, 'CV', 'INV', 3e4); R(90, 22, 'OP', 'CV', 1000); R(63, 14, 'TRG', 'TRIG', 1000);
-    const o = fan('jack', 116, 0, ['CV', '', 'gnd'], { dir: 'out', text: 'CV OUT' }), t = fan('jack', 116, 12, ['TRIG', '', 'gnd'], { dir: 'out', text: 'TRIG' }); add('probe', 94, 18, { ch: 1 }); add('probe', -26, 6, { ch: 2 });
+    const o = fan('jack', 116, 0, ['CV', '', 'gnd'], { dir: 'out', text: 'CV OUT' }), t = fan('jack', 116, 12, ['TRIG', '', 'gnd'], { dir: 'out', text: 'TRIG' }); add('probe', 90, 18, { ch: 1 }); add('probe', -26, 6, { ch: 2 });
     panel({ hp: 8, title: 'QUANTISER' }, [[sc, 'knob', 20.3, 34, 'SCALE', { size: 'l' }], [sh, 'knob', 20.3, 66, 'TRANSPOSE'], [i, 0, 20.3, 92, 'CV IN'], [o, 0, 11, 112, 'CV OUT'], [t, 0, 29.6, 112, 'TRIG']], [['@lfo', i], [o, '@pitch'], [t, '@trig']]);
-  }) },
+  }, 'esp32quant') },
   { id: 'picoseq', group: 5, tdiv: 0.2, name: 'Pico 8-step sequencer', text: 'Eight knobs through a CD4051, step lights, a run button, and a pitch voltage made from smoothed PWM.', make: () => sheet('symbols', s => {
-    const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), C = (x, y, a, b, c) => fan('capacitor', x, y, [a, b], { c }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '3V3'], { r: 1e4, pos }), K = EIGHT.map(i => 'K' + (i + 1));
+    const { fan, note, panel, add, group } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), C = (x, y, a, b, c) => fan('capacitor', x, y, [a, b], { c }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '3V3'], { r: 1e4, pos }), K = EIGHT.map(i => 'K' + (i + 1));
     fan('pico', 0, 0, pinsOf('pico', { '3V3': '3V3', GP2: 'SA', GP3: 'SB', GP4: 'SC', GP26: 'KNOB', GP27: 'TEMPO', GP14: 'RUN', GP16: 'PWM', GP17: 'GAT', ...Object.fromEntries(EIGHT.map(i => ['GP' + (6 + i), 'S' + (i + 1)])) }), { code: PICOSEQ });
     note('Reads one knob at a time', 32, -12, 1.3); fan('4051', 34, 0, [K[4], K[6], 'KNOB', K[7], K[5], 'gnd', 'gnd', 'gnd', 'SC', 'SB', 'SA', K[3], K[0], K[1], K[2], '3V3']); const t = knob(36, 18, 'TEMPO', 0.55), b = fan('button', 36, 28, ['RUN', 'gnd']);
     note('Smooth the PWM, then 0 to 3.3 V becomes 0 to 5 V', 62, -12, 1.3); R(64, -6, 'PWM', 'F1', 4700); C(64, -2, 'F1', 'gnd', 1e-7); R(64, 2, 'F1', 'F2', 4.7e4); C(64, 6, 'F2', 'gnd', 1e-8); fan('tl072', 64, 18, ['OP', 'INV', 'F2', '-12', 'gnd', 'SP', 'SP', '+12']); R(64, 30, 'INV', 'gnd', 1e4); R(64, 34, 'CV', 'INV', 5150); R(64, 38, 'OP', 'CV', 1000); R(90, -6, 'GAT', 'GATE', 1000);
-    const o = fan('jack', 91, 4, ['CV', '', 'gnd'], { dir: 'out', text: 'CV' }), g = fan('jack', 91, 15, ['GATE', '', 'gnd'], { dir: 'out', text: 'GATE' }), st = EIGHT.map(i => { const x = i * 18 - 6; R(x, 60, 'S' + (i + 1), 'L' + (i + 1), 470); return { k: knob(x, 50, K[i], [0.03, 0.35, 0.5, 0.25, 0.7, 0.5, 0.35, 0.15][i]), l: fan('led', x, 64, ['L' + (i + 1), 'gnd'], { color: 'green' }) }; }); add('probe', 68, 34, { ch: 1 }); add('probe', 94, -6, { ch: 2 });
+    const o = fan('jack', 91, 4, ['CV', '', 'gnd'], { dir: 'out', text: 'CV' }), g = fan('jack', 91, 15, ['GATE', '', 'gnd'], { dir: 'out', text: 'GATE' }), st = EIGHT.map(i => { const x = i * 18 - 6, r = R(x, 60, 'S' + (i + 1), 'L' + (i + 1), 470), q = knob(x, 50, K[i], [0.03, 0.35, 0.5, 0.25, 0.7, 0.5, 0.35, 0.15][i]), l = fan('led', x, 64, ['L' + (i + 1), 'gnd'], { color: 'green' }); group('lights', [r, i * 6 - 16, 14, 1], [l, i * 6 - 16, 18, 1]); group('knobs', [q, i * 8 - 16, -26]); return { k: q, l }; }); add('probe', 64, 34, { ch: 1 }); add('probe', 94, -6, { ch: 2 });
     panel({ hp: 16, title: '8 STEPS', color: '#1d3b36' }, [...st.flatMap((q, i) => { const x = 11 + (i % 4) * 19.7, y = i < 4 ? 34 : 64; return [[q.l, 'led', x, y - 14], [q.k, 'knob', x, y, String(i + 1), { color: '#f3f1ea' }]]; }), [t, 'knob', 14, 94, 'TEMPO', { color: '#f3f1ea' }], [b, 'button', 40, 95, 'RUN'], [o, 0, 50.4, 114, 'CV'], [g, 0, 70.1, 114, 'GATE']], [[o, '@pitch'], [g, '@trig']]);
-  }) },
+  }, 'picoseq') },
   { id: 'nanoeuclid', group: 5, tdiv: 0.2, name: 'Nano Euclidean rhythms', text: 'Spreads a number of hits evenly over a number of steps, in time with a clock input.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '5V'], { r: 1e4, pos });
     note('Halve a 10 V clock', -30, -12, 1.3); const c = fan('jack', -27, -4, ['CLK', '', 'gnd'], { text: 'CLOCK' }); R(-28, 6, 'CLK', 'CKP', 1e5); R(-28, 10, 'CKP', 'gnd', 1e5); fan('nano', 0, 0, pinsOf('nano', { '5V': '5V', D2: 'CKP', D3: 'QA', D4: 'QB', A0: 'HITS', A1: 'STEPS', A2: 'TURN' }), { code: EUCLID });
     note('Knobs', 30, -12, 1.3); const h = knob(32, -6, 'HITS', 0.33), n = knob(32, 4, 'STEPS', 0.98), t = knob(32, 14, 'TURN', 0); note('Outputs', 54, -12, 1.3); R(56, -6, 'QA', 'OA', 1000); R(56, -2, 'QB', 'OB', 1000); R(56, 2, 'QA', 'LA', 1000); R(56, 10, 'QB', 'LB', 1000); const la = fan('led', 56, 6, ['LA', 'gnd'], { color: 'red' }), lb = fan('led', 56, 14, ['LB', 'gnd'], { color: 'yellow' });
     const a = fan('jack', 80, -4, ['OA', '', 'gnd'], { dir: 'out', text: 'HITS' }), b = fan('jack', 80, 8, ['OB', '', 'gnd'], { dir: 'out', text: 'GAPS' }); add('probe', 60, -6, { ch: 1 }); add('probe', 60, -2, { ch: 2 });
     panel({ hp: 8, title: 'EUCLID' }, [[h, 'knob', 20.3, 32, 'HITS', { size: 'l' }], [n, 'knob', 11, 60, 'STEPS'], [t, 'knob', 29.6, 60, 'ROTATE'], [la, 'led', 11, 78], [lb, 'led', 29.6, 78], [a, 0, 11, 91, 'HITS'], [b, 0, 29.6, 91, 'GAPS'], [c, 0, 20.3, 113, 'CLOCK']], [['@clock', c], [a, '@trig']]);
-  }) },
+  }, 'nanoeuclid') },
   { id: 'teensyfm', group: 5, tdiv: 0.002, keys: true, name: 'Teensy FM voice', text: 'A two-sine FM synth with pitch and gate inputs. Play it from the Keys panel.', make: () => sheet('symbols', s => {
     const { fan, note, panel, add } = s, R = (x, y, a, b, r) => fan('resistor', x, y, [a, b], { r }), C = (x, y, a, b, c) => fan('capacitor', x, y, [a, b], { c }), knob = (x, y, w, pos) => fan('pot', x, y, ['gnd', w, '3V3'], { r: 1e4, pos });
     note('Bring 5 V pitch and 10 V gates down to 3.3 V', -32, -20, 1.3); const p = fan('jack', -29, -12, ['VOCT', '', 'gnd'], { text: 'V/OCT' }), g = fan('jack', -29, 8, ['GATE', '', 'gnd'], { text: 'GATE' }); R(-30, -2, 'VOCT', 'PIT', 1e5); R(-30, 2, 'PIT', 'gnd', 15e4); R(-30, 18, 'GATE', 'GP', 1e5); R(-30, 22, 'GP', 'gnd', 47e3);
     fan('teensy41', 0, 0, pinsOf('teensy41', { '3V3': '3V3', 14: 'PIT', 15: 'RATIO', 16: 'DEPTH', 17: 'DECAY', 2: 'GP', 5: 'PWM' }), { code: FM }); note('Knobs', 42, -12, 1.3); const r = knob(44, -6, 'RATIO', 0.44), d = knob(44, 4, 'DEPTH', 0.4), e = knob(44, 14, 'DECAY', 0.5);
-    note('Smooth the PWM into sound', 66, -12, 1.3); R(68, -6, 'PWM', 'F1', 1000); C(68, -2, 'F1', 'gnd', 2.2e-8); R(68, 2, 'F1', 'F2', 1e4); C(68, 6, 'F2', 'gnd', 2.2e-9); fan('ecap', 68, 10, ['F2', 'OUT'], { c: 1e-5 }); R(68, 14, 'OUT', 'gnd', 1e5); const o = fan('jack', 94, -4, ['OUT', '', 'gnd'], { dir: 'out', text: 'OUT' }); add('probe', 72, 14, { ch: 1 });
+    note('Smooth the PWM into sound', 66, -12, 1.3); R(68, -6, 'PWM', 'F1', 1000); C(68, -2, 'F1', 'gnd', 2.2e-8); R(68, 2, 'F1', 'F2', 1e4); C(68, 6, 'F2', 'gnd', 2.2e-9); fan('ecap', 68, 10, ['F2', 'OUT'], { c: 1e-5 }); R(68, 14, 'OUT', 'gnd', 1e5); const o = fan('jack', 94, -4, ['OUT', '', 'gnd'], { dir: 'out', text: 'OUT' }); add('probe', 68, 14, { ch: 1 });
     panel({ hp: 8, title: 'FM', color: '#17191c' }, [[r, 'knob', 20.3, 32, 'RATIO', { size: 'l', color: '#3e8ef7' }], [d, 'knob', 11, 62, 'DEPTH', { color: '#f3f1ea' }], [e, 'knob', 29.6, 62, 'DECAY', { color: '#f3f1ea' }], [p, 0, 11, 90, 'V/OCT'], [g, 0, 29.6, 90, 'GATE'], [o, 0, 20.3, 112, 'OUT']], [['@cv', p], ['@gate', g], [o, '@spk']]);
-  }) },
+  }, 'teensyfm') },
 ];
 
 export const GROUPS = ['First steps', 'Sound sources', 'Shaping sound', 'Movement and control', 'Sequencers and CV', 'Microcontrollers'];

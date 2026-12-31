@@ -30,7 +30,7 @@ export class Editor {
   nextRef(k) { if (!k) return undefined; let n = 1; const u = new Set(this.doc.parts.map(p => p.ref)); while (u.has(k + n)) n++; return k + n; }
   fit() {
     let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const add = (x, y) => { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); };
-    for (const p of this.doc.parts) { for (const q of pinPositions(p)) add(...q); const D = PARTS[p.type]; if (!D.free || D.body) { const B = bodyBox(D); for (const [x, y] of [[B[0], B[1]], [B[0] + B[2], B[1] + B[3]]]) { const [X, Y] = rotate([x, y], p.rot || 0); add(p.x + X, p.y + Y); } } } for (const w of this.doc.wires) w.pts.forEach(q => add(...q));
+    for (const p of this.doc.parts) { for (const q of pinPositions(p)) add(...q); const D = PARTS[p.type]; if (p.type === 'note') { const q = fullParams(p); add(p.x + String(q.text).length * 0.4 * q.size, p.y); } if (!D.free || D.body) { const B = bodyBox(D); for (const [x, y] of [[B[0], B[1]], [B[0] + B[2], B[1] + B[3]]]) { const [X, Y] = rotate([x, y], p.rot || 0); add(p.x + X, p.y + Y); } } } for (const w of this.doc.wires) w.pts.forEach(q => add(...q));
     const { rd } = this; if (c < a) { rd.view = { x: -20, y: -12, z: 20 }; return this.h.redraw(); } const z = Math.max(2.5, Math.min(28, Math.min(rd.w / (c - a + 4), rd.h / (d - b + 4)))); rd.view = { z, x: (a + c) / 2 - rd.w / z / 2, y: (b + d) / 2 - rd.h / z / 2 }; this.h.redraw();
   }
 

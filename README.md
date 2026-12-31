@@ -25,3 +25,7 @@ The local version saves circuits as files in `projects/`. The online version sav
 ## Limits
 
 Parts are close to ideal: noise, part-to-part variation and temperature drift are mostly not simulated. Check pinouts against the datasheet for the exact part you buy before you solder.
+
+## Example drawings
+
+The larger examples in `js/examples.js` only say which pins are joined. `node tools/layout.mjs seq8` places the parts of one example, draws its wires and saves the result in `js/layouts.js`; without a name it redoes them all (about 40 seconds). Run it after changing the parts or connections of such an example. The tests check that the drawn wires match and that examples use wires, not net labels.
