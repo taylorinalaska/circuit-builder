@@ -1,6 +1,7 @@
 // Mouse and keyboard editing of the drawing.
 import { PARTS, defaults } from '../parts/catalog.js';
 import { pinPositions, holeAt, rotate, netlist, isBoard, fullParams, splitWires, wireHit } from '../netlist.js';
+import { prune } from '../panel.js';
 import { bodyBox, knobCenter, inverse, WIRE_COLORS } from './draw.js';
 
 const eq = (a, b) => a[0] === b[0] && a[1] === b[1];
@@ -18,6 +19,8 @@ export class Editor {
   load(doc, fit = true) { this.doc = doc; doc.parts = doc.parts.filter(p => PARTS[p.type]); this.ui.sel.clear(); this.cancel(); this.undoS = []; this.redoS = []; this.snap = JSON.stringify(doc); this.refresh(false); if (fit) this.fit(); this.h.select(); }
   refresh(keep = true) { this.ui.nets = netlist(this.doc); this.h.changed(keep); }
   commit() { const s = JSON.stringify(this.doc); if (s === this.snap) return; this.undoS.push(this.snap); if (this.undoS.length > 200) this.undoS.shift(); this.redoS = []; this.snap = s; this.refresh(); }
+  /** something changed that the simulator does not need to know, such as the look of the front panel */
+  commitLook(quiet) { const s = JSON.stringify(this.doc); if (s === this.snap) return; this.undoS.push(this.snap); if (this.undoS.length > 200) this.undoS.shift(); this.redoS = []; this.snap = s; this.h.looked(quiet); }
   /** a value changed without touching the wiring */
   commitParam(p) { const s = JSON.stringify(this.doc); if (s !== this.snap) { this.undoS.push(this.snap); this.redoS = []; this.snap = s; } this.h.param(p); }
   undo(back = true) { const a = back ? this.undoS : this.redoS, b = back ? this.redoS : this.undoS; if (!a.length) return; b.push(this.snap); this.snap = a.pop(); this.doc = JSON.parse(this.snap); this.ui.sel = new Set([...this.ui.sel].filter(i => this.item(i))); this.cancel(); this.refresh(); this.h.select(); }
@@ -28,7 +31,7 @@ export class Editor {
   fit() {
     let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const add = (x, y) => { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); };
     for (const p of this.doc.parts) { for (const q of pinPositions(p)) add(...q); const D = PARTS[p.type]; if (!D.free || D.body) { const B = bodyBox(D); for (const [x, y] of [[B[0], B[1]], [B[0] + B[2], B[1] + B[3]]]) { const [X, Y] = rotate([x, y], p.rot || 0); add(p.x + X, p.y + Y); } } } for (const w of this.doc.wires) w.pts.forEach(q => add(...q));
-    const { rd } = this; if (c < a) { rd.view = { x: -20, y: -12, z: 20 }; return this.h.redraw(); } const z = Math.max(5, Math.min(28, Math.min(rd.w / (c - a + 4), rd.h / (d - b + 4)))); rd.view = { z, x: (a + c) / 2 - rd.w / z / 2, y: (b + d) / 2 - rd.h / z / 2 }; this.h.redraw();
+    const { rd } = this; if (c < a) { rd.view = { x: -20, y: -12, z: 20 }; return this.h.redraw(); } const z = Math.max(2.5, Math.min(28, Math.min(rd.w / (c - a + 4), rd.h / (d - b + 4)))); rd.view = { z, x: (a + c) / 2 - rd.w / z / 2, y: (b + d) / 2 - rd.h / z / 2 }; this.h.redraw();
   }
 
   // ---- finding things under the mouse
@@ -56,7 +59,7 @@ export class Editor {
   down(e) {
     this.cv.focus(); const pt = this.pos(e), g = pt.map(Math.round), ui = this.ui; this.cv.setPointerCapture(e.pointerId); this.start = pt; this.startPx = [e.clientX, e.clientY];
     if (e.button === 1 || e.button === 2 || this.space || this.hand) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, cancel: e.button === 2 }; this.cv.style.cursor = 'grabbing'; return; }
-    if (ui.ghost) { this.drag = { t: 'place', g }; return; }
+    if (ui.ghost) { [ui.ghost.x, ui.ghost.y] = g; this.drag = { t: 'place', g }; return this.h.redraw(); }
     if (ui.wire) { this.drag = { t: 'wire2' }; return; }
     if (this.wireMode) { this.startWire(g); return; }
     const hd = this.handleAt(pt); if (hd) { this.drag = { t: 'end', ...hd }; return; }
@@ -100,7 +103,7 @@ export class Editor {
     if (D.t === 'end') { if (D.w && D.w.pts.length === 2 && eq(...D.w.pts)) this.doc.wires.splice(this.doc.wires.indexOf(D.w), 1); else this.junctions(D.p ? [pinPositions(D.p)[D.k]] : [D.w.pts[D.k]]); return this.commit(); }
     if (D.t === 'move') {
       if (D.moved) { this.junctions([...ui.sel].map(i => this.part(i)).filter(Boolean).flatMap(p => isBoard(p) ? [] : pinPositions(p))); return this.commit(); }
-      const d = D.click && PARTS[D.click.type]; if (d?.click && !e.shiftKey) { const p = this.part(D.click.id); p.p[d.click] = +fullParams(p)[d.click] ? 0 : 1; this.commitParam(p); this.h.select(); }
+      const d = D.click && PARTS[D.click.type]; if (d?.click && !e.shiftKey) { const p = this.part(D.click.id); const q = fullParams(p); p.p[d.click] = d.next ? d.next(q) : +q[d.click] ? 0 : 1; this.commitParam(p); this.h.select(); }
       if (D.click?.type === 'dmm') { const p = this.part(D.click.id), y = pt[1] - p.y; if (y > 2.4) { const o = PARTS.dmm.params[0].opts, i = o.findIndex(q => q[0] === fullParams(p).mode); p.p.mode = o[(i + (e.shiftKey ? o.length - 1 : 1)) % o.length][0]; this.commitParam(p); this.h.select(); } }
     }
   }
@@ -113,7 +116,7 @@ export class Editor {
     this.zoomAt(pt, Math.exp(-e.deltaY * (e.ctrlKey && Math.abs(e.deltaY) < 50 ? 0.01 : e.deltaMode ? 0.05 : 0.0014)));
   }
   /** zoom by a factor, keeping the world point pt where it is on screen */
-  zoomAt(pt, k) { const v = this.rd.view, z = Math.max(4, Math.min(70, v.z * k)); v.x = pt[0] - (pt[0] - v.x) * v.z / z; v.y = pt[1] - (pt[1] - v.y) * v.z / z; v.z = z; this.h.redraw(); }
+  zoomAt(pt, k) { const v = this.rd.view, z = Math.max(2.5, Math.min(70, v.z * k)); v.x = pt[0] - (pt[0] - v.x) * v.z / z; v.y = pt[1] - (pt[1] - v.y) * v.z / z; v.z = z; this.h.redraw(); }
   /** zoom buttons and keys: bring the selected parts to the middle, otherwise stay on the middle of the view */
   zoomStep(k) {
     const { rd } = this, l = [...this.ui.sel].flatMap(i => { const p = this.part(i); return p ? (isBoard(p) || !pinPositions(p).length ? [] : pinPositions(p)) : this.item(i)?.pts ?? []; });
@@ -127,7 +130,7 @@ export class Editor {
     if (what === 'up') { t.delete(e.pointerId); const was = this.pinching; if (!t.size) this.pinching = null; return !!was; }
     if (what === 'move' && !t.has(e.pointerId)) return false; t.set(e.pointerId, [e.clientX, e.clientY]);
     if (what === 'down') { if (t.size < 2) return false; if (t.size === 2) { this.undoDrag(); const o = two(); this.pinching = { ...o, w: this.rd.toWorld(o.x, o.y), z: this.rd.view.z }; } return true; }
-    if (!this.pinching) return false; if (t.size < 2) return true; const n = two(), P = this.pinching, v = this.rd.view; v.z = Math.max(4, Math.min(70, P.z * n.d / P.d)); v.x = P.w[0] - n.x / v.z; v.y = P.w[1] - n.y / v.z; this.h.redraw(); return true;
+    if (!this.pinching) return false; if (t.size < 2) return true; const n = two(), P = this.pinching, v = this.rd.view; v.z = Math.max(2.5, Math.min(70, P.z * n.d / P.d)); v.x = P.w[0] - n.x / v.z; v.y = P.w[1] - n.y / v.z; this.h.redraw(); return true;
   }
   /** a second finger landed: drop whatever the first one had started */
   undoDrag() { const D = this.drag; this.drag = null; if (!D) return; if (D.t === 'move' || D.t === 'end') { this.doc = JSON.parse(this.snap); this.refresh(); } if (D.t === 'knob') this.commitParam(D.p); if (D.t === 'hold') { this.ui.held = null; this.h.hold(D.p.id, false); } if (D.t === 'wire1') this.ui.wire = null; this.ui.marquee = null; }
@@ -170,7 +173,7 @@ export class Editor {
 
   // ---- clipboard, delete, keys
   cancel() { const u = this.ui; u.ghost = u.wire = u.spot = u.marquee = null; this.wireMode = false; this.drag = null; this.h.mode?.(); this.h.redraw(); }
-  remove() { const s = this.ui.sel; if (!s.size) return; this.doc.parts = this.doc.parts.filter(p => !s.has(p.id)); this.doc.wires = this.doc.wires.filter(w => !s.has(w.id)); s.clear(); this.commit(); this.h.select(); this.h.redraw(); }
+  remove() { const s = this.ui.sel; if (!s.size) return; this.doc.parts = this.doc.parts.filter(p => !s.has(p.id)); this.doc.wires = this.doc.wires.filter(w => !s.has(w.id)); s.clear(); prune(this.doc); this.commit(); this.h.select(); this.h.redraw(); }
   copy() { const s = this.ui.sel, parts = this.doc.parts.filter(p => s.has(p.id)), pins = new Set(parts.filter(p => !isBoard(p)).flatMap(p => pinPositions(p).map(String))); const wires = this.doc.wires.filter(w => s.has(w.id) || (pins.has(w.pts[0] + '') && pins.has(w.pts.at(-1) + ''))); if (parts.length || wires.length) this.clip = JSON.stringify({ parts, wires }); }
   paste() { if (!this.clip) return; const c = JSON.parse(this.clip), all = [...c.parts.map(p => [p.x, p.y]), ...c.wires.flatMap(w => w.pts)], x = Math.min(...all.map(q => q[0])), y = Math.min(...all.map(q => q[1])), dx = Math.round(this.mouse[0]) - x, dy = Math.round(this.mouse[1]) - y; this.ui.sel.clear(); for (const p of c.parts) { p.id = this.id(); p.x += dx; p.y += dy; p.ref = this.nextRef(PARTS[p.type].ref); isBoard(p) ? this.doc.parts.unshift(p) : this.doc.parts.push(p); this.ui.sel.add(p.id); } for (const w of c.wires) { w.id = this.id(); w.pts = w.pts.map(q => [q[0] + dx, q[1] + dy]); this.doc.wires.push(w); this.ui.sel.add(w.id); } this.commit(); this.h.select(); this.h.redraw(); }
   duplicate() { const m = this.mouse, s = [...this.ui.sel].map(i => this.part(i)).find(Boolean); this.copy(); if (s) this.mouse = [s.x + 2, s.y + 4]; this.paste(); this.mouse = m; }

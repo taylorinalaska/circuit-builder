@@ -1,18 +1,19 @@
 // Runs the simulator off the main thread, paced by the sound card.
-import { build } from './engine/build.js';
+import { build, carry } from './engine/build.js';
 let doc = { parts: [], wires: [] }, powered = false, rate = 48000, B = null, port = null, queued = 0, lastPull = 0, os = 4, auto = true, sel = null, recording = null, lastErr = '';
-const keys = { note: 0, gate: 0 }, file = { data: null, rate: 48000 }; let held = {};
+const keys = { note: 0, gate: 0 }, file = { data: null, rate: 48000 }; let held = {}, cores = new Map();
 const TARGET = 2600, BLOCK = 256;
 let fir, hist, hp = 0, dc = [0, 0], ld = [0, 0], fade = 0, scopeBuf = [], scopeN = 0, load = 0, tState = 0, slow = 0, fast = 0, behind = 0, clock = performance.now();
 
 function makeFir() { const n = 16 * os + 1, f = new Float64Array(n); let s = 0; for (let i = 0; i < n; i++) { const x = i - (n - 1) / 2, a = 0.92 / os, w = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)) + 0.08 * Math.cos(4 * Math.PI * i / (n - 1)); f[i] = (x ? Math.sin(Math.PI * a * x) / (Math.PI * x) : a) * w; s += f[i]; } fir = os === 1 ? new Float64Array([1]) : f.map(v => v / s); hist = [new Float64Array(fir.length), new Float64Array(fir.length)]; hp = 0; }
 
 function rebuild(keep) {
-  const old = keep && B?.sim ? { s: B.sim.save(), x: B.sim.x, pins: B.nets.pins } : null; let r;
-  try { r = build(doc, { powered, rate, oversample: os, keys, file }); } catch (e) { console.error(e); r = { errors: ['This circuit could not be simulated: ' + e.message] }; }
+  if (!keep) cores.clear(); else for (const id of cores.keys()) if (!doc.parts.some(p => p.id === id)) cores.delete(id);
+  const old = keep && B?.sim ? B : null; let r;
+  try { r = build(doc, { powered, rate, oversample: os, keys, file, cores }); } catch (e) { console.error(e); r = { errors: ['This circuit could not be simulated: ' + e.message] }; }
   if (r.errors.length) { B = null; postMessage({ type: 'errors', errors: r.errors }); lastErr = 'x'; return; }
   B = r; if (lastErr) { lastErr = ''; } postMessage({ type: 'errors', errors: [] });
-  if (old) { B.sim.restore(old.s); for (const [id, l] of B.nets.pins) { const o = old.pins.get(id); if (o) l.forEach((n, i) => { B.sim.x[n] = old.x[o[i]] ?? 0; }); } B.sim.x[0] = 0; B.sim.xp.set(B.sim.x); }
+  if (old) carry(old, B);
   for (const id in held) B.c.updaters.get(id)?.({ held: true });
   makeFir(); fade = Math.min(fade, 0.3);
   B.chans = [null, null, null, null]; for (const s of B.c.scopes) B.chans[s.ch] = s.node;
@@ -52,9 +53,10 @@ function state() {
     return { part: m.part, v: m.out ?? 0 };
   });
   const lights = c.lights.map(l => { l.a = (l.a ?? 0) + (l.fn(x) - (l.a ?? 0)) * 0.5; return [l.part, l.a]; });
-  const warnings = []; for (const w of c.warns) { const m = w.fn(x); w.n = m ? Math.min(12, w.n + 1) : Math.max(0, w.n - 1); if (m) w.msg = m; if (w.n > 6) warnings.push({ part: w.part, msg: w.msg }); }
+  for (const { core } of c.mcus) if (core.port) for (const [n, i] of core.loose) st.avg[n] = st.min[n] = st.max[n] = core.port.bright(i) * core.port.logic;
+  const mcus = c.mcus.map(({ part, core }) => { const o = core.out; core.out = ''; return { part, out: o, err: core.err, up: !!core.port?.on }; }); const warnings = []; for (const w of c.warns) { const m = w.fn(x); w.n = m ? Math.min(12, w.n + 1) : Math.max(0, w.n - 1); if (m) w.msg = m; if (w.n > 6) warnings.push({ part: w.part, msg: w.msg }); }
   let probe = null; if (sel && c.probes.has(sel)) { const o = c.probes.get(sel); probe = {}; const a = B.pa ??= {}; for (const k in o) { const v = o[k](x), key = sel + k; a[key] = key in a && typeof v === 'number' ? a[key] + (v - a[key]) * 0.25 : v; probe[k] = a[key]; } }
-  postMessage({ type: 'state', t: sim.t, load, os, fail: sim.nonconv, avg: st.avg, rms: st.rms, min: st.min, max: st.max, meters, lights, warnings, sel, probe, pins: sel ? B.nets.pins.get(sel) : null });
+  postMessage({ type: 'state', t: sim.t, load, os, fail: sim.nonconv, avg: st.avg, rms: st.rms, min: st.min, max: st.max, meters, lights, warnings, sel, probe, mcus, pins: sel ? B.nets.pins.get(sel) : null });
 }
 function pump() { // called when the sound card wants more
   const t0 = performance.now(); while (queued < TARGET && performance.now() - t0 < 25) { const o = block(); queued += BLOCK; port.postMessage(o, [o.buffer]); quality(); } state();
@@ -69,7 +71,10 @@ onmessage = e => {
   else if (m.type === 'power') { powered = m.on; if (powered) { fade = 0; } rebuild(false); }
   else if (m.type === 'param') { const p = doc.parts.find(p => p.id === m.id); if (!p) return; p.p = m.p; const up = B?.c.updaters.get(m.id); if (!up || up(m.full) !== true) rebuild(true); }
   else if (m.type === 'hold') { if (m.on) held[m.id] = 1; else delete held[m.id]; B?.c.updaters.get(m.id)?.({ held: m.on }); }
+  else if (m.type === 'bench') { doc.bench = { ...doc.bench, ...m.bench }; B?.c.setBench(m.bench); }
   else if (m.type === 'note') { if (m.note !== undefined) keys.note = m.note; keys.gate = m.gate; }
+  else if (m.type === 'serial') cores.get(m.id)?.core.type(m.text);
+  else if (m.type === 'restart') { cores.delete(m.id); rebuild(true); }
   else if (m.type === 'select') sel = m.id;
   else if (m.type === 'file') { file.data = m.data; file.rate = m.rate; }
   else if (m.type === 'audio') { port = m.port; rate = m.rate; port.onmessage = q => { queued = q.data; lastPull = performance.now(); pump(); }; rebuild(true); }

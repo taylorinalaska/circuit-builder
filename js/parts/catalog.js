@@ -1,9 +1,11 @@
 // Every part the user can place: its pins, settings, and how it is built in the simulator.
 import * as D from '../engine/devices.js';
 import { short, fmt } from '../units.js';
+import cvParts from './cv.js';
+import { BOARDS } from '../mcu/boards.js'; import { mcuPart } from '../mcu/part.js';
 
 export const PARTS = {};
-export const CATS = ['Boards', 'Power', 'Test gear', 'Passive', 'Controls', 'Diodes', 'Transistors', 'Op-amps', 'Synth chips', 'Timers & comparators', 'Logic', 'Regulators', 'Drawing'];
+export const CATS = ['Boards', 'Power', 'Test gear', 'Passive', 'Controls', 'Diodes', 'Transistors', 'Op-amps', 'Microcontrollers', 'Synth chips', 'Timers & comparators', 'Logic', 'Converters & references', 'Regulators', 'Drawing'];
 const val = (k, label, def, unit, o = {}) => ({ k, label, type: 'value', def, unit, ...o });
 const sel = (k, label, def, opts, o = {}) => ({ k, label, type: 'select', def, opts, ...o });
 const num = (k, label, def, min, max, step, o = {}) => ({ k, label, type: 'range', def, min, max, step, ...o });
@@ -12,6 +14,8 @@ export const defaults = d => Object.fromEntries(d.params.map(p => [p.k, p.def]))
 
 /** pins of a DIP package: pin 1 bottom-left at the anchor, 0.3" row spacing */
 const dip = names => { const h = names.length / 2; return names.map((n, i) => i < h ? { n, x: i, y: 0 } : { n, x: names.length - 1 - i, y: -3 }); };
+/** the same for wide chips and boards: rows 0.6" or more apart */
+const wide = (names, gap) => dip(names).map(p => p.y ? { ...p, y: -gap } : p);
 const row = (names, dx = 1) => names.map((n, i) => ({ n, x: i * dx, y: 0 }));
 const lead = (a, b, len = 4) => [{ n: a, x: 0, y: 0 }, { n: b, x: len, y: 0 }];
 
@@ -127,7 +131,7 @@ fet('2n7000', 'N-MOSFET', 'SGD', { vto: 2.1, beta: 0.1 }); fet('bs170', 'N-MOSFE
 const OA = { // gain-bandwidth, slew, headroom to each rail, idle current per amp
   'TL07x': { gbw: 3e6, sr: 13e6, hiM: 1.5, loM: 1.5, iq: 1.4e-3, vos: 1e-3 }, 'LM358/324': { gbw: 1e6, sr: 0.5e6, hiM: 1.5, loM: 0.02, iq: 3.5e-4, vos: 2e-3 }, 'NE5532': { gbw: 10e6, sr: 9e6, hiM: 1.6, loM: 1.6, iq: 4e-3, vos: 5e-4, imax: 0.038, ro: 30 },
   'RC4558': { gbw: 3e6, sr: 1.7e6, hiM: 1.2, loM: 1.2, iq: 1.7e-3, vos: 5e-4 }, 'LM741': { gbw: 1e6, sr: 0.5e6, hiM: 1.5, loM: 1.5, iq: 1.7e-3, vos: 1e-3 }, 'OPA2134': { gbw: 8e6, sr: 20e6, hiM: 1.2, loM: 0.7, iq: 4e-3, vos: 5e-4, imax: 0.04 },
-  'LM4562': { gbw: 55e6, sr: 20e6, hiM: 1.2, loM: 1.2, iq: 5e-3, vos: 1e-4 }, 'OP07': { gbw: 0.6e6, sr: 0.3e6, hiM: 1.5, loM: 1.5, iq: 2.5e-3, vos: 3e-5 }, 'MCP6002': { gbw: 1e6, sr: 0.6e6, hiM: 0.03, loM: 0.03, iq: 1e-4, vos: 1e-3, vmin: 1.8, max: 7 }, 'CA3140': { gbw: 4.5e6, sr: 9e6, hiM: 2.5, loM: 0.1, iq: 4e-3, vos: 2e-3 } };
+  'LM4562': { gbw: 55e6, sr: 20e6, hiM: 1.2, loM: 1.2, iq: 5e-3, vos: 1e-4 }, 'OP07': { gbw: 0.6e6, sr: 0.3e6, hiM: 1.5, loM: 1.5, iq: 2.5e-3, vos: 3e-5 }, 'MCP6002': { gbw: 1e6, sr: 0.6e6, hiM: 0.03, loM: 0.03, iq: 1e-4, vos: 1e-3, vmin: 1.8, max: 7 }, 'OPAx172': { gbw: 10e6, sr: 10e6, hiM: 0.15, loM: 0.1, iq: 1.6e-3, vos: 2e-4, imax: 0.05 }, 'LT1013': { gbw: 0.8e6, sr: 0.4e6, hiM: 1, loM: 0.02, iq: 3.5e-4, vos: 6e-5 }, 'CA3140': { gbw: 4.5e6, sr: 9e6, hiM: 2.5, loM: 0.1, iq: 4e-3, vos: 2e-3 } };
 const railWarn = (c, vp, vn, name, max) => c.warn(x => { const v = x[vp] - x[vn]; if (v < -0.5) return `${name} power is reversed. This would destroy the chip.`; if (v > max) return `${name} has ${fmt(v, 'V')} across its supply pins. The limit is ${max} V.`; if (c.powered && v < 2) return `${name} has no power. Connect its supply pins.`; });
 function amps(c, m, list, vp, vn, name) { for (const [i, [o, im, ip]] of list.entries()) { const a = c.add(new D.OpAmp(ip, im, o, vp, vn, { ...m, vos: m.vos * (i % 2 ? -1 : 1) })); c.probe(list.length > 1 ? `Output ${'ABCD'[i]} current` : 'Output current', () => a.current()); } c.add(new D.Quiescent(vp, vn, m.iq * list.length)); railWarn(c, vp, vn, name, m.max ?? 36); }
 const single = (id, m) => part(id.toLowerCase(), { name: `${id} op-amp`, cat: 'Op-amps', shape: 'dip', chip: id, ref: 'U', pins: dip(['NULL', 'IN−', 'IN+', 'V−', 'NULL', 'OUT', 'V+', 'NC']), build(c, p, n) { amps(c, OA[m], [[n[5], n[1], n[2]]], n[6], n[3], id); } });
@@ -175,7 +179,7 @@ part('lm311', { name: 'LM311 comparator', cat: 'Timers & comparators', shape: 'd
 // ---------- logic
 const logicWarn = (c, vdd, vss, ins, name, max = 18) => { railWarn(c, vdd, vss, name, max); c.warn(x => ins.some(i => x[i] > x[vdd] + 0.8 || x[i] < x[vss] - 0.8) && x[vdd] - x[vss] > 2 && `An input of the ${name} is outside its supply range. Add a series resistor and clamp diodes, or scale the signal.`); };
 const chip = (id, name, pins, units, o = {}) => part(id, { name: `${o.label ?? 'CD' + id} ${name}`, cat: 'Logic', shape: 'dip', chip: o.label ?? 'CD' + id, ref: 'U', pins: dip(pins), desc: o.desc,
-  build(c, p, n) { const vdd = n[pins.indexOf(o.vdd ?? 'VDD')], vss = n[pins.indexOf(o.vss ?? 'VSS')]; const all = []; for (const [ins, outs, fn, init] of units) { const I = ins.map(i => n[i - 1]); all.push(...I); c.add(new D.Logic(I, outs.map(i => n[i - 1]), vdd, vss, fn, { ...o, init: structuredClone(init ?? {}) })); } logicWarn(c, vdd, vss, all, o.label ?? 'CD' + id, o.max); } });
+  build(c, p, n) { const vdd = n[pins.indexOf(o.vdd ?? 'VDD')], vss = n[pins.indexOf(o.vss ?? 'VSS')]; const all = []; for (const [ins, outs, fn, init] of units) { const I = ins.map(i => n[i - 1]); all.push(...I.filter((_, i) => !o.loose?.includes(ins[i]))); c.add(new D.Logic(I, outs.map(i => n[i - 1]), vdd, vss, fn, { ...o, init: structuredClone(init ?? {}) })); } logicWarn(c, vdd, vss, all, o.label ?? 'CD' + id, o.max); } });
 const gate4 = (id, name, f, o) => chip(id, name, ['A1', 'B1', 'Y1', 'Y2', 'A2', 'B2', 'VSS', 'A3', 'B3', 'Y3', 'Y4', 'A4', 'B4', 'VDD'], [[[1, 2], [3]], [[5, 6], [4]], [[8, 9], [10]], [[12, 13], [11]]].map(([i, q]) => [i, q, l => [f(l[0], l[1])]]), o);
 gate4('4011', 'quad NAND', (a, b) => !(a && b)); gate4('4001', 'quad NOR', (a, b) => !(a || b)); gate4('4093', 'quad NAND Schmitt', (a, b) => !(a && b), { schmitt: true, desc: 'Schmitt inputs, so one resistor and one capacitor make a gated oscillator.' }); gate4('4070', 'quad XOR', (a, b) => a !== b); gate4('4071', 'quad OR', (a, b) => a || b); gate4('4081', 'quad AND', (a, b) => a && b);
 const HEX = ['A1', 'Y1', 'A2', 'Y2', 'A3', 'Y3', 'VSS', 'Y4', 'A4', 'Y5', 'A5', 'Y6', 'A6', 'VDD'], hexp = [[1, 2], [3, 4], [5, 6], [9, 8], [11, 10], [13, 12]];
@@ -205,4 +209,7 @@ const reg = (id, name, order, m, shape, tag) => part(id, { name, cat: 'Regulator
 const IGO = ['IN', 'GND', 'OUT'];
 reg('7805', 'LM7805 +5 V', IGO, { v: 5 }, 'to220', '7805'); reg('78l05', '78L05 +5 V, 100 mA', ['OUT', 'GND', 'IN'], { v: 5, imax: 0.14 }, 'to92', '78L05'); reg('7812', 'LM7812 +12 V', IGO, { v: 12 }, 'to220', '7812'); reg('7905', 'LM7905 −5 V', ['GND', 'IN', 'OUT'], { v: 5, neg: true }, 'to220', '7905'); reg('7912', 'LM7912 −12 V', ['GND', 'IN', 'OUT'], { v: 12, neg: true }, 'to220', '7912'); reg('lm317', 'LM317 adjustable', ['ADJ', 'OUT', 'IN'], { v: 1.25, drop: 1.7 }, 'to220', 'LM317');
 part('tl431', { name: 'TL431 precision shunt', cat: 'Regulators', shape: 'to92', ref: 'U', pins: row(['REF', 'A', 'K']), tag: () => 'TL431', desc: 'Join REF to K for a 2.5 V reference.', build(c, p, n) { const s = c.add(new D.Shunt431(n[2], n[0], n[1])); c.probe('Cathode current', () => s.i); c.warn(() => s.i > 0.1 && 'TL431 is above its 100 mA limit.'); } });
+for (const [id, l] of [['audio-out', [0, 1]], ['audio-in', [0]], ['keyboard', [0, 1]], ['fgen', [0]]]) PARTS[id].patch = l; // pins that work as panel jacks
+cvParts({ part, val, sel, num, dip, wide, row, lead, chip, sw, railWarn, logicWarn, dual, quad, reg });
+for (const [id, b] of Object.entries(BOARDS)) PARTS[id] = mcuPart(id, b);
 for (const d of Object.values(PARTS)) if (!d.cat) throw new Error(d.id);

@@ -11,7 +11,8 @@ export const WIRE_COLORS = ['#f2c14e', '#4ea8f2', '#6ccf7a', '#e8743b', '#c58bf2
 /** box of a part's body in its own unrotated space */
 export function bodyBox(d) {
   switch (d.shape) {
-    case 'dip': return [-0.5, -2.65, d.pins.length / 2, 2.3];
+    case 'dip': { const w = d.wide ?? 3; return [-0.5, 0.35 - w, d.pins.length / 2, w - 0.7]; }
+    case 'jack': return [-0.5, -3.1, 3, 2.7]; case 'rotary': return [-0.4, -3.6, 8.8, 3.2];
     case 'block': return d.body ?? [d.bx, d.by, d.w, d.h];
     case 'pot': return [0, -4.2, 4, 3.8]; case 'trimmer': return [-0.4, -2.3, 2.8, 2];
     case 'to92': return [-0.6, -2.7, 3.2, 2.4]; case 'to220': return [-0.7, -3.6, 3.4, 3.3];
@@ -21,6 +22,8 @@ export function bodyBox(d) {
   }
   return [0, 0, 1, 1];
 }
+/** middle of a flag's text, along its stem */
+const flagMid = (w, rot) => (rot || 0) % 2 ? 0.6 + w / 2 : 1.2;
 export const knobCenter = d => d.shape === 'pot' ? [2, -2.4, 1.35] : [1, -1.3, 0.75];
 export const inverse = (p, x, y) => rotate([x - p.x, y - p.y], -(p.rot || 0));
 
@@ -133,9 +136,11 @@ export class Renderer {
   // --- parts with a fixed footprint
   legs(d, y = -0.4) { this.g.strokeStyle = LEAD; this.g.lineWidth = 0.2; for (const n of d.pins) this.line([n.x, n.y], [n.x, n.y < 0 ? n.y - y : n.y + y]); }
   s_dip(p, d, q, un) {
-    const { g } = this, w = d.pins.length / 2; this.legs(d, -0.42); this.box(-0.5, -2.65, w, 2.3, 0.12, '#17191d'); g.strokeStyle = '#3a4048'; g.lineWidth = 0.07; g.stroke(); g.fillStyle = '#343a42'; g.beginPath(); g.arc(-0.5, -1.5, 0.35, -Math.PI / 2, Math.PI / 2); g.fill(); g.beginPath(); g.arc(-0.05, -0.72, 0.13, 0, 7); g.fill();
-    const flip = (p.rot || 0) === 2 ? Math.PI : 0; this.text(d.chip, w / 2 - 0.4, -1.62, { size: Math.min(0.85, w * 1.45 / d.chip.length), mono: true, bold: true, rot: flip, color: '#e2e6ea' }); if (this.view.z > 13) this.text(p.ref ?? '', w / 2 - 0.4, -0.82, { size: 0.5, rot: flip, color: DIM });
-    if (this.view.z > 24) d.pins.forEach((n, i) => this.text(i + 1, n.x, n.y < 0 ? -2.4 : -0.6, { size: 0.32, mono: true, color: '#77828d', rot: flip }));
+    const { g } = this, w = d.pins.length / 2, W = d.wide ?? 3, m = -W / 2; this.legs(d, -0.42); this.box(-0.5, 0.35 - W, w, W - 0.7, 0.12, '#17191d'); g.strokeStyle = '#3a4048'; g.lineWidth = 0.07; g.stroke(); g.fillStyle = '#343a42'; g.beginPath(); g.arc(-0.5, m, 0.35, -Math.PI / 2, Math.PI / 2); g.fill(); g.beginPath(); g.arc(-0.05, -0.72, 0.13, 0, 7); g.fill();
+    const flip = (p.rot || 0) === 2 ? Math.PI : 0; this.text(d.chip, w / 2 - 0.4, m - 0.12, { size: Math.min(0.85, w * 1.45 / d.chip.length), mono: true, bold: true, rot: flip, color: '#e2e6ea' }); if (this.view.z > 13) this.text(p.ref ?? '', w / 2 - 0.4, m + 0.68, { size: 0.5, rot: flip, color: DIM });
+    if (d.board) { const a = Math.min(1, this.light[p.id] ?? 0), x = w - 1.6, y = m; g.fillStyle = a > 0.02 ? `rgba(90,255,130,${0.25 + 0.75 * a})` : '#2c3a31'; g.beginPath(); g.arc(x, y, 0.28, 0, 7); g.fill(); if (a > 0.1) { g.fillStyle = `rgba(90,255,130,${0.25 * a})`; g.beginPath(); g.arc(x, y, 0.7, 0, 7); g.fill(); } }
+    if (d.board && this.view.z > 17) d.pins.forEach(n => this.text(n.n.split(' ')[0], n.x, n.y < 0 ? 1.75 - W : -1.7, { size: 0.36, mono: true, color: '#aab4bd', rot: flip - Math.PI / 2 }));
+    if (this.view.z > 24) d.pins.forEach((n, i) => this.text(i + 1, n.x, n.y < 0 ? 0.6 - W : -0.6, { size: 0.32, mono: true, color: '#77828d', rot: flip }));
   }
   s_block(p, d, q, un) {
     const { g } = this, b = bodyBox(d); if (d.body) { g.strokeStyle = LEAD; g.lineWidth = 0.2; for (const n of d.pins) this.line([n.x, n.y], [n.x < 2 ? 0.5 : 3.5, n.y < 0 ? n.y + 0.4 : n.y - 0.4]); this.box(...b, 0.25, d.color, '#4a525c'); this.text(d.label, b[0] + b[2] / 2, b[1] + b[3] / 2, { size: 0.58, bold: true, rot: un }); return; }
@@ -161,9 +166,19 @@ export class Renderer {
   s_opamp(p, d, q, un) { const { g } = this; g.strokeStyle = INK; g.lineWidth = 0.13; this.line([0, 0], [0.6, 0]); this.line([0, 2], [0.6, 2]); this.line([3.4, 1], [4, 1]); const man = q.pwr === 'pins'; if (man) { this.line([2, -1], [2, 0.16]); this.line([2, 3], [2, 1.84]); } g.beginPath(); g.moveTo(0.6, -0.65); g.lineTo(0.6, 2.65); g.lineTo(3.4, 1); g.closePath(); g.fillStyle = '#2d3741'; g.fill(); g.stroke(); this.text('−', 1, 0, { size: 0.8, rot: un }); this.text('+', 1, 2, { size: 0.8, rot: un }); if (this.view.z > 10) this.text(q.m, 1.65, 1, { size: 0.45, mono: true, color: DIM, rot: un }); if (this.view.z > 10) this.text(p.ref ?? '', 3.1, -0.1, { size: 0.55, rot: un }); }
   dot(x, y) { this.g.fillStyle = INK; this.g.beginPath(); this.g.arc(x, y, 0.14, 0, 7); this.g.fill(); }
   s_switch(p, d, q, un) { const { g } = this; this.box(0.4, -0.8, 2.2, 1.3, 0.2, '#2f3740'); g.strokeStyle = INK; g.lineWidth = 0.15; this.line([0, 0], [0.8, 0]); this.line([2.2, 0], [3, 0]); g.strokeStyle = +q.on ? '#7dff8a' : '#ffb224'; g.lineWidth = 0.22; this.line([0.8, 0], +q.on ? [2.2, 0] : [2, -0.65]); this.dot(0.8, 0); this.dot(2.2, 0); this.text(p.ref ?? '', 1.5, -1.15, { size: 0.5, rot: un }); }
-  s_spdt(p, d, q, un) { const { g } = this; this.legs(d, -0.6); this.box(0.3, -1.7, 3.4, 1.4, 0.2, '#2f3740'); g.strokeStyle = '#ffb224'; g.lineWidth = 0.24; this.line([2, -0.6], [+q.on ? 3.2 : 0.8, -1.35]); this.dot(2, -0.6); this.dot(0.8, -1.35); this.dot(3.2, -1.35); this.text(p.ref ?? '', 2, -2.1, { size: 0.5, rot: un }); }
+  s_spdt(p, d, q, un) { const { g } = this; this.legs(d, -0.6); this.box(0.3, -1.7, 3.4, 1.4, 0.2, '#2f3740'); g.strokeStyle = '#ffb224'; g.lineWidth = 0.24; this.line([2, -0.6], +q.on === 2 ? [2, -1.45] : [+q.on ? 3.2 : 0.8, -1.35]); this.dot(2, -0.6); this.dot(0.8, -1.35); this.dot(3.2, -1.35); this.text(p.ref ?? '', 2, -2.1, { size: 0.5, rot: un }); }
+  s_jack(p, d, q, un) {
+    const { g } = this, plug = this.doc.patch?.some(w => w.a === p.id + ':0' || w.b === p.id + ':0'); this.legs(d, -0.6); this.box(-0.5, -3.1, 3, 2.7, 0.25, '#2f3740', '#4d5863');
+    for (const [r, c] of [[1, '#c3cad1'], [0.68, '#8d99a6'], [0.42, '#0d0f11']]) { g.fillStyle = c; g.beginPath(); g.arc(1, -1.75, r, 0, 7); g.fill(); } if (plug) { g.fillStyle = '#ffb224'; g.beginPath(); g.arc(1, -1.75, 0.4, 0, 7); g.fill(); }
+    if (this.view.z > 9) this.text(`${p.ref ?? ''} ${d.tag(q)}`.trim(), 1, (p.rot || 0) === 2 ? -3.6 : -3.55, { size: 0.55, rot: un }); if (this.view.z > 20) ['T', 'S', '⏚'].forEach((t, i) => this.text(t, i, -0.62, { size: 0.36, mono: true, color: '#ffd9a0', rot: un }));
+  }
+  s_rotary(p, d, q, un) {
+    const { g } = this; this.legs(d, -0.5); this.box(-0.4, -3.6, 8.8, 3.2, 0.3, '#2f3740', '#4d5863'); const a = i => Math.PI * (0.75 + (i - 1) * 1.5 / 7), cx = 4, cy = -2.05; g.fillStyle = '#14171a'; g.beginPath(); g.arc(cx, cy, 0.85, 0, 7); g.fill();
+    for (let i = 1; i <= q.ways; i++) { g.fillStyle = i === +q.on ? '#ffb224' : '#77828d'; g.beginPath(); g.arc(cx + Math.cos(a(i)) * 1.2, cy + Math.sin(a(i)) * 1.2, 0.13, 0, 7); g.fill(); } g.strokeStyle = '#ffe2a8'; g.lineWidth = 0.2; this.line([cx, cy], [cx + Math.cos(a(+q.on)) * 0.75, cy + Math.sin(a(+q.on)) * 0.75]);
+    if (this.view.z > 9) { this.text(p.ref ?? '', 0.8, -2.9, { size: 0.55, rot: un }); this.text(String(q.on), 7.2, -2.5, { size: 1.1, bold: true, rot: un, color: '#ffdc9b' }); } if (this.view.z > 14) d.pins.forEach(n => this.text(n.n, n.x, -0.68, { size: 0.34, mono: true, color: '#ffd9a0', rot: un }));
+  }
   s_button(p, d, q, un) { this.legs(d, -0.5); this.box(0.3, -1.5, 1.4, 1.2, 0.15, '#3b434c'); this.g.fillStyle = this.ui.held === p.id ? '#ffb224' : '#d9443f'; this.g.beginPath(); this.g.arc(1, -0.9, 0.42, 0, 7); this.g.fill(); }
-  s_flag(p, d, q, un) { const { g } = this, t = d.tag(q), c = d.color; g.strokeStyle = c; g.lineWidth = 0.15; this.line([0, 0], [0, -0.6]); g.save(); g.translate(0, -1.2); g.rotate(un); g.font = '600 0.68' + M; const w = g.measureText(t).width + 0.6; this.box(-w / 2, -0.55, w, 1.1, 0.25, '#14181c', c); this.text(t, 0, 0, { size: 0.68, mono: true, bold: true, color: c }); g.restore(); this.g.fillStyle = c; this.g.beginPath(); this.g.arc(0, 0, 0.17, 0, 7); this.g.fill(); }
+  s_flag(p, d, q, un) { const { g } = this, t = d.tag(q), c = d.color; g.strokeStyle = c; g.lineWidth = 0.15; this.line([0, 0], [0, -0.6]); g.save(); g.font = '600 0.68' + M; const w = g.measureText(t).width + 0.6; g.translate(0, -flagMid(w, p.rot)); g.rotate(un); this.box(-w / 2, -0.55, w, 1.1, 0.25, '#14181c', c); this.text(t, 0, 0, { size: 0.68, mono: true, bold: true, color: c }); g.restore(); this.g.fillStyle = c; this.g.beginPath(); this.g.arc(0, 0, 0.17, 0, 7); this.g.fill(); }
   s_probe(p, d, q, un) { const { g } = this, c = d.colorOf(q); g.strokeStyle = c; g.lineWidth = 0.2; this.line([0, 0], [0.6, -0.8]); g.save(); g.translate(1.2, -1.25); g.rotate(un); this.box(-0.95, -0.5, 1.9, 1, 0.5, c); this.text(d.tag(q), 0, 0, { size: 0.62, bold: true, color: '#101316' }); g.restore(); g.fillStyle = c; g.beginPath(); g.arc(0, 0, 0.2, 0, 7); g.fill(); }
   s_gnd() { const { g } = this; g.strokeStyle = INK; g.lineWidth = 0.15; this.line([0, 0], [0, 0.55]); this.line([-0.6, 0.55], [0.6, 0.55]); this.line([-0.36, 0.85], [0.36, 0.85]); this.line([-0.13, 1.15], [0.13, 1.15]); }
   s_note(p, d, q) { this.text(q.text, 0, 0, { size: 0.8 * q.size, align: 'left', color: '#c9d2da', bold: q.size > 1.4 }); }

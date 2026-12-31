@@ -218,12 +218,13 @@ export class Switch {
  * with the late part of the step made up so oscillators keep their exact pitch.
  */
 export class Logic {
-  constructor(ins, outs, vdd, vss, fn, { schmitt = false, init = {}, ttl = false, ron = 1 } = {}) {
-    Object.assign(this, { ins, outs, vdd, vss, fn, schmitt, st: init, ttl, ron });
+  constructor(ins, outs, vdd, vss, fn, { schmitt = false, init = {}, ttl = false, ron = 1, ths = null } = {}) {
+    Object.assign(this, { ins, outs, vdd, vss, fn, schmitt, st: init, ttl, ron, ths }); // ths: { input: [high, low] } as fractions of the supply
     this.lv = new Uint8Array(ins.length); this.q = new Float64Array(outs.length); this.fix = new Float64Array(outs.length); this.vprev = new Float64Array(ins.length); this.tmp = new Uint8Array(ins.length); this.H = 1; this.first = true;
   }
   bind(m) { this.so = this.outs.map(o => m.s(o, o)); for (const i of this.ins) m.g(i, i); }
   th(x) { const n = x[this.vss], v = x[this.vdd] - n; if (this.ttl) return [n + 1.5, n + 1.3]; return this.schmitt ? [n + 0.59 * v, n + 0.39 * v] : [n + 0.51 * v, n + 0.49 * v]; }
+  own(x, k) { const t = this.ths[k]; if (!t) return this.th(x); const n = x[this.vss], v = x[this.vdd] - n; return [n + t[0] * v, n + t[1] * v]; }
   begin(t, h, bs, x) {
     const n = x[this.vss], v = x[this.vdd] - n, g = this.g = v > 2 ? v / (5000 * this.ron) : 1e-7, late = h > 0.9 * this.H ? 0.3 / h : 0; // spread over a few full steps so the scope never shows it
     for (let k = 0; k < this.outs.length; k++) {
@@ -234,14 +235,15 @@ export class Logic {
   stamp(x, W) { for (let k = 0; k < this.so.length; k++) W[this.so[k]] += Number.isNaN(this.q[k]) ? 1e-10 : this.g; }
   event(x) {
     if (x[this.vdd] - x[this.vss] < 2) return this.first; if (this.first) return true;
-    const [hi, lo] = this.th(x); for (let k = 0; k < this.ins.length; k++) { const v = x[this.ins[k]]; if (this.lv[k] ? v < lo : v > hi) return true; }
+    let [hi, lo] = this.th(x); for (let k = 0; k < this.ins.length; k++) { const v = x[this.ins[k]]; if (this.ths) [hi, lo] = this.own(x, k); if (this.lv[k] ? v < lo : v > hi) return true; }
     return false;
   }
   accept(x, h, t, sim) {
     this.H = sim.h; if (h > 0.9 * this.H) for (let k = 0; k < this.fix.length; k++) this.fix[k] *= 0.7;
     if (x[this.vdd] - x[this.vss] < 2) { for (let k = 0; k < this.ins.length; k++) this.vprev[k] = x[this.ins[k]]; this.q.fill(0); this.first = true; return; }
-    const [hi, lo] = this.th(x); let ch = this.first, f = 1;
+    let [hi, lo] = this.th(x), ch = this.first, f = 1;
     for (let k = 0; k < this.ins.length; k++) {
+      if (this.ths) [hi, lo] = this.own(x, k);
       const v = x[this.ins[k]], o = this.lv[k], nw = o ? (v < lo ? 0 : 1) : (v > hi ? 1 : 0); this.tmp[k] = o;
       if (nw !== o) { ch = true; this.lv[k] = nw; const p = this.vprev[k], d = v - p; if (d) f = Math.min(1, Math.max(0, ((o ? lo : hi) - p) / d)); }
       this.vprev[k] = v;
@@ -431,11 +433,11 @@ export class Regulator {
 
 /** Adjustable shunt reference (TL431): cathode sinks current when ref exceeds 2.495 V */
 export class Shunt431 {
-  constructor(k, r, a) { Object.assign(this, { k, r, a }); }
+  constructor(k, r, a, vref = 2.495) { Object.assign(this, { k, r, a, vref, on: Math.min(1.8, vref * 0.7) }); }
   bind(m) { const { k, r, a } = this; this.kk = m.s(k, k); this.kr = m.s(k, r); this.ka = m.s(k, a); this.ak = m.s(a, k); this.ar = m.s(a, r); this.aa = m.s(a, a); m.s(r, r); }
   stamp(x, W, b) {
-    const vr = x[this.r] - x[this.a] - 2.495, vk = x[this.k] - x[this.a], gm = 2, z = vr / 0.002, s = z > 30 ? z : Math.log1p(Math.exp(Math.max(-40, z))), ds = z > 30 ? 1 : 1 / (1 + Math.exp(-Math.max(-40, z)));
-    const c = 1 / (1 + Math.exp(-(vk - 1.8) / 0.05)), i = gm * 0.002 * s * c + 1e-6 * vk, gr = gm * ds * c, gk = gm * 0.002 * s * c * (1 - c) / 0.05 + 1e-6, q = i - gr * (vr + 2.495) - gk * vk;
+    const vr = x[this.r] - x[this.a] - this.vref, vk = x[this.k] - x[this.a], gm = 2, z = vr / 0.002, s = z > 30 ? z : Math.log1p(Math.exp(Math.max(-40, z))), ds = z > 30 ? 1 : 1 / (1 + Math.exp(-Math.max(-40, z)));
+    const c = 1 / (1 + Math.exp(-(vk - this.on) / 0.05)), i = gm * 0.002 * s * c + 1e-6 * vk, gr = gm * ds * c, gk = gm * 0.002 * s * c * (1 - c) / 0.05 + 1e-6, q = i - gr * (vr + this.vref) - gk * vk;
     W[this.kr] += gr; W[this.ka] -= gr + gk; W[this.kk] += gk; W[this.ar] -= gr; W[this.aa] += gr + gk; W[this.ak] -= gk; b[this.k] -= q; b[this.a] += q; this.i = i;
   }
 }

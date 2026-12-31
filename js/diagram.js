@@ -9,9 +9,9 @@ const wide = t => String(t ?? '').length * CH;
 const TURN = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] };
 const POWER_TYPES = new Set(['v+12', 'v-12', 'v+5', 'v+3', 'psu']);
 const REGULATED = { 7805: '+5V', 7812: '+12V', 7905: '−5V', 7912: '−12V', '78l05': '+5V' };
-const GATES = { 4001: 'nor', 4011: 'nand', 4070: 'xor', 4071: 'or', 4081: 'and', 4093: 'nand', 4069: 'not', 40106: 'not', 4049: 'not', 4050: 'buf' };
-const SUPPLY_PIN = /^(V[+−]|VDD|VSS|VCC|VEE|GND|VS|VP|[AD]GND|PWR GND|VGG)$/;
-const OUT_PIN = /OUT|^Q|^Y\d?$|^SAW|^TRIANGLE|^PULSE|^CARRY|COM$|^DISCH|^CP\d|^K$|^R2$/;
+const GATES = { 4001: 'nor', 4011: 'nand', 4070: 'xor', 4077: 'xnor', '74hc14': 'not', 4071: 'or', 4081: 'and', 4093: 'nand', 4069: 'not', 40106: 'not', 4049: 'not', 4050: 'buf' };
+const SUPPLY_PIN = /^(V[+−]|VDD|VSS|VCC|VEE|GND|VS|VP|[AD]GND|PWR GND|VGG|[+−]VS)$/;
+const OUT_PIN = /OUT|^Q|^Y\d?$|^SAW|^TRIANGLE|^PULSE|^CARRY|COM$|^DISCH|^CP\d|^K$|^R2$|^D[AB]?$|^W$/;
 
 // ---------- symbols: each is { kind, pins: [{ x, y, dir, io, net, name, num, src }], solid: [[x0, y0, x1, y1]], text: [...] }
 const say = (t, x, y, a = 'middle', o = {}) => ({ t, x, y, a, ...o });
@@ -244,7 +244,7 @@ const DRAW = {
   amp(e) { return `<path class="s" d="M1 -1V5L6 2Z"/>${e.pins.map(p => p.role === 'OUT' ? L([6, 2], [7, 2]) : p.role === 'V+' ? L([3, -1], [3, 0.2]) : p.role === 'V−' ? L([3, 5], [3, 3.8]) : L([0, p.y], [1, p.y])).join('')}${write('−', 1.6, 0)}${write('+', 1.6, 4)}${e.pins.map(pinNum).join('')}`; },
   gate(e) {
     const inv = /^n/.test(e.gate) , ins = e.pins.filter(p => p.io === 'in'), k = e.gate; let s; const tip = k === 'not' || k === 'buf' ? 4.4 : 4.5;
-    if (k === 'not' || k === 'buf') s = '<path class="s" d="M1.5 -.7V2.7L4.4 1Z"/>'; else if (k === 'nand' || k === 'and') s = '<path class="s" d="M1.4 -.7H2.8A1.7 1.7 0 0 1 2.8 2.7H1.4Z"/>'; else s = `<path class="s" d="M1.3 -.7Q2 1 1.3 2.7H2.2Q3.9 2.6 4.5 1Q3.9 -.6 2.2 -.7Z"/>${k === 'xor' ? '<path d="M.95 -.7Q1.65 1 .95 2.7"/>' : ''}`;
+    if (k === 'not' || k === 'buf') s = '<path class="s" d="M1.5 -.7V2.7L4.4 1Z"/>'; else if (k === 'nand' || k === 'and') s = '<path class="s" d="M1.4 -.7H2.8A1.7 1.7 0 0 1 2.8 2.7H1.4Z"/>'; else s = `<path class="s" d="M1.3 -.7Q2 1 1.3 2.7H2.2Q3.9 2.6 4.5 1Q3.9 -.6 2.2 -.7Z"/>${/^xn?or$/.test(k) ? '<path d="M.95 -.7Q1.65 1 .95 2.7"/>' : ''}`;
     return `${s}${ins.map(p => L([0, p.y], [1.5, p.y])).join('')}${inv ? `<circle class="s" cx="${tip + 0.27}" cy="1" r=".27"/>` : ''}${L([tip + (inv ? 0.54 : 0), 1], [6, 1])}${e.schmitt ? '<path class="t" d="M1.95 1.35H2.6V.65H3.1M2.3 1.35V.65H2.6"/>' : ''}${e.pins.map(pinNum).join('')}`;
   },
   trans(e) {

@@ -8,13 +8,13 @@ const SUB = 8, MAXLEVEL = 5, BUDGET = 1500, STRAY = 2e-12, GMIN = 1e-12;
 
 export class Circuit {
   constructor() {
-    this.n = 1; this.names = ['gnd']; this.fixed = new Map([[0, () => 0]]);
+    this.n = 1; this.names = ['gnd']; this.inner = []; this.fixed = new Map([[0, () => 0]]);
     this.res = []; this.caps = []; this.inds = []; this.vccs = []; this.devs = [];
     this.probes = new Map(); this.warns = []; this.audio = []; this.scopes = []; this.errors = [];
     this.updaters = new Map(); this.controls = new Map();
     this.part = null; this.k = 0;
   }
-  node(name = '') { this.names.push(name); return this.n++; }
+  node(name = '') { this.names.push(name); if (this.part) this.inner.push([`${this.part}.${this.inner.filter(q => q[2] === this.part).length}`, this.n, this.part]); return this.n++; }
   key(t) { return `${this.part ?? '_'}.${t}${this.k++}`; }
   R(a, b, ohms) { const r = { a, b, g: 1 / Math.max(ohms, 1e-3), set: null }; this.res.push(r); return r; }
   C(a, b, farads) { const c = { a, b, C: Math.max(farads, 1e-15), v: 0, v2: 0, i: 0, key: this.key('c') }; this.caps.push(c); return c; }

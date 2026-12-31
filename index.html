@@ -3,11 +3,12 @@
 <body>
 <header>
   <button id="power" class="power" aria-pressed="false" title="Circuit power (F5)"><i></i><span>Power off</span></button>
+  <div class="grp" role="group" aria-label="Screen"><button id="vBench" aria-pressed="true">Bench</button><button id="vPanel" aria-pressed="false" title="Design the front panel and play it">Panel</button><button id="vCode" aria-pressed="false" title="Write the sketch of an ESP32, Pico, Teensy or Nano">Code</button></div>
   <div class="grp"><button id="bOpen">Open</button><button id="bSave" title="Ctrl+S">Save</button><button id="bNew">New</button></div>
   <input id="name" aria-label="Circuit name" spellcheck="false" maxlength="60">
   <div class="grp"><button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Y)">Redo</button></div>
-  <div class="grp"><button id="bWire" title="Wire tool (W)" aria-pressed="false">Wire</button><button id="bRot" title="Rotate (R)">Rotate</button><button id="bDel" title="Delete (Del)">Delete</button></div>
-  <div class="grp"><button id="bView" title="Switch between part pictures and schematic symbols">Symbols</button><button id="bDia" title="Draw a clean schematic of this circuit, to save or print">Diagram</button><button id="bHeat" title="Colour wires by voltage" aria-pressed="false">Voltages</button></div>
+  <div class="grp bn"><button id="bWire" title="Wire tool (W)" aria-pressed="false">Wire</button><button id="bRot" title="Rotate (R)">Rotate</button><button id="bDel" title="Delete (Del)">Delete</button></div>
+  <div class="grp bn"><button id="bView" title="Switch between part pictures and schematic symbols">Symbols</button><button id="bDia" title="Draw a clean schematic of this circuit, to save or print">Diagram</button><button id="bHeat" title="Colour wires by voltage" aria-pressed="false">Voltages</button></div>
   <span class="gap"></span>
   <label class="vol" title="Volume of your speakers only">Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5"></label>
   <button id="bRec" title="Record the sound to a WAV file">Record</button>
@@ -15,11 +16,23 @@
 </header>
 <main>
   <aside id="parts"><input id="search" type="search" placeholder="Find a part, e.g. TL072" aria-label="Find a part"><div id="list"></div></aside>
-  <section id="bench"><canvas id="cv" tabindex="0" aria-label="Workbench"></canvas><div id="tip" hidden></div><div id="hint"></div><div id="zoom" role="group" aria-label="View"><button id="bHand" title="Hand: drag from anywhere to move around (H)" aria-pressed="false">Hand</button><button id="bOut" title="Zoom out (−)" aria-label="Zoom out">−</button><output id="zoomPct">100%</output><button id="bIn" title="Zoom in (+). Click a part first to zoom in on it." aria-label="Zoom in">+</button><button id="bFit" title="Show the whole circuit (F)">Fit</button></div><div id="alert" role="alert" hidden></div></section>
+  <aside id="pnlParts" hidden></aside>
+  <section id="bench"><canvas id="cv" tabindex="0" aria-label="Workbench"></canvas><div id="tip" hidden></div><div id="hint"></div><div id="zoom" role="group" aria-label="View"><button id="bHand" title="Hand: drag from anywhere to move around (H)" aria-pressed="false">Hand</button><button id="bOut" title="Zoom out (−)" aria-label="Zoom out">−</button><output id="zoomPct">100%</output><button id="bIn" title="Zoom in (+). Click a part first to zoom in on it." aria-label="Zoom in">+</button><button id="bFit" title="Show the whole circuit (F)">Fit</button></div></section>
+  <section id="pnl" hidden><div id="pnlBar"><div class="grp"><button id="pUse" aria-pressed="true">Use</button><button id="pEdit" aria-pressed="false">Edit</button></div><span id="pHint" role="status"></span><div id="pZoom" class="zoom" role="group" aria-label="Panel zoom"><button id="pOut" aria-label="Zoom out">−</button><output id="pPct">100%</output><button id="pIn" aria-label="Zoom in">+</button><button id="pFit" title="Show the whole panel (F)">Fit</button></div></div><div id="pnlBox" tabindex="-1"></div></section>
+  <aside id="codeL" hidden></aside>
+  <section id="code" hidden><div id="cNone" class="none" hidden></div><div id="cMain">
+    <div id="cBar"><select id="cBoard" aria-label="Board"></select><button id="cRun" class="go" title="Run the sketch from the start (Ctrl+Enter)">Run</button><span id="cState" role="status"></span></div>
+    <button id="cErr" class="warn" title="Go to this line" hidden></button>
+    <div id="cEdit"><div id="cGut" aria-hidden="true"><pre id="cNums"></pre></div><div id="cPage"><pre id="cPaint" aria-hidden="true"></pre><textarea id="cText" aria-label="Sketch. Press Escape, then Tab, to leave the editor." spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div></div>
+    <div id="cSer"><div class="bar"><b>Serial monitor</b><span class="gap"></span><button id="cClear">Clear</button></div><pre id="cOut" tabindex="0" aria-label="What the sketch prints"></pre><form id="cSend"><input id="cIn" aria-label="Text to send to the sketch" placeholder="Send text to the sketch" autocomplete="off"><button>Send</button></form></div>
+  </div></section>
   <aside id="insp"></aside>
+  <aside id="pnlInsp" hidden></aside>
+  <aside id="codeR" hidden></aside>
+  <div id="alert" role="alert" hidden></div>
 </main>
 <footer id="dock">
-  <nav role="tablist"><button data-tab="scope" aria-pressed="true">Scope</button><button data-tab="spectrum" aria-pressed="false">Spectrum</button><button data-tab="keys" aria-pressed="false">Keys</button><span class="gap"></span><span id="status"></span></nav>
+  <nav role="tablist"><button data-tab="scope" aria-pressed="true">Scope</button><button data-tab="spectrum" aria-pressed="false">Spectrum</button><button data-tab="keys" aria-pressed="false">Keys</button><span class="gap"></span><span id="status"></span><button id="bDock" aria-expanded="true" title="Make more room above">Hide</button></nav>
   <div id="pScope"><canvas id="scope"></canvas><div id="sctl"></div></div>
   <div id="pKeys" hidden><div id="piano"></div><p id="keyMsg"></p></div>
 </footer>
