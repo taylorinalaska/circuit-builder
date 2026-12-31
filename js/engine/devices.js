@@ -221,10 +221,10 @@ export class Logic {
   constructor(ins, outs, vdd, vss, fn, { schmitt = false, init = {}, ttl = false, ron = 1, ths = null } = {}) {
     Object.assign(this, { ins, outs, vdd, vss, fn, schmitt, st: init, ttl, ron, ths }); // ths: { input: [high, low] } as fractions of the supply
     this.lv = new Uint8Array(ins.length); this.q = new Float64Array(outs.length); this.fix = new Float64Array(outs.length); this.vprev = new Float64Array(ins.length); this.tmp = new Uint8Array(ins.length); this.H = 1; this.first = true;
+    // each input's thresholds: volts + share of the supply
+    const n = ins.length; this.hi = new Float64Array(n); this.lo = new Float64Array(n); this.off = ttl ? [1.5, 1.3] : [0, 0]; for (let k = 0; k < n; k++) [this.hi[k], this.lo[k]] = ths?.[k] ?? (ttl ? [0, 0] : schmitt ? [0.59, 0.39] : [0.51, 0.49]);
   }
   bind(m) { this.so = this.outs.map(o => m.s(o, o)); for (const i of this.ins) m.g(i, i); }
-  th(x) { const n = x[this.vss], v = x[this.vdd] - n; if (this.ttl) return [n + 1.5, n + 1.3]; return this.schmitt ? [n + 0.59 * v, n + 0.39 * v] : [n + 0.51 * v, n + 0.49 * v]; }
-  own(x, k) { const t = this.ths[k]; if (!t) return this.th(x); const n = x[this.vss], v = x[this.vdd] - n; return [n + t[0] * v, n + t[1] * v]; }
   begin(t, h, bs, x) {
     const n = x[this.vss], v = x[this.vdd] - n, g = this.g = v > 2 ? v / (5000 * this.ron) : 1e-7, late = h > 0.9 * this.H ? 0.3 / h : 0; // spread over a few full steps so the scope never shows it
     for (let k = 0; k < this.outs.length; k++) {
@@ -234,17 +234,16 @@ export class Logic {
   }
   stamp(x, W) { for (let k = 0; k < this.so.length; k++) W[this.so[k]] += Number.isNaN(this.q[k]) ? 1e-10 : this.g; }
   event(x) {
-    if (x[this.vdd] - x[this.vss] < 2) return this.first; if (this.first) return true;
-    let [hi, lo] = this.th(x); for (let k = 0; k < this.ins.length; k++) { const v = x[this.ins[k]]; if (this.ths) [hi, lo] = this.own(x, k); if (this.lv[k] ? v < lo : v > hi) return true; }
+    const n = x[this.vss], s = x[this.vdd] - n; if (s < 2) return !this.first; if (this.first) return true; // first: no supply yet, so only losing or gaining it is an event
+    const { ins, lv, hi, lo, off } = this; for (let k = 0; k < ins.length; k++) { const v = x[ins[k]]; if (lv[k] ? v < n + (off[1] + lo[k] * s) : v > n + (off[0] + hi[k] * s)) return true; }
     return false;
   }
   accept(x, h, t, sim) {
-    this.H = sim.h; if (h > 0.9 * this.H) for (let k = 0; k < this.fix.length; k++) this.fix[k] *= 0.7;
+    this.H = sim.h; if (h > 0.9 * this.H) for (let k = 0; k < this.fix.length; k++) { const v = this.fix[k]; if (v) this.fix[k] = v > 1e-18 || v < -1e-18 ? v * 0.7 : 0; } // stop at zero: the tiniest numbers are very slow to work with
     if (x[this.vdd] - x[this.vss] < 2) { for (let k = 0; k < this.ins.length; k++) this.vprev[k] = x[this.ins[k]]; this.q.fill(0); this.first = true; return; }
-    let [hi, lo] = this.th(x), ch = this.first, f = 1;
+    const n = x[this.vss], s = x[this.vdd] - n, { off } = this; let ch = this.first, f = 1;
     for (let k = 0; k < this.ins.length; k++) {
-      if (this.ths) [hi, lo] = this.own(x, k);
-      const v = x[this.ins[k]], o = this.lv[k], nw = o ? (v < lo ? 0 : 1) : (v > hi ? 1 : 0); this.tmp[k] = o;
+      const v = x[this.ins[k]], o = this.lv[k], hi = n + (off[0] + this.hi[k] * s), lo = n + (off[1] + this.lo[k] * s), nw = o ? (v < lo ? 0 : 1) : (v > hi ? 1 : 0); this.tmp[k] = o;
       if (nw !== o) { ch = true; this.lv[k] = nw; const p = this.vprev[k], d = v - p; if (d) f = Math.min(1, Math.max(0, ((o ? lo : hi) - p) / d)); }
       this.vprev[k] = v;
     }
@@ -273,7 +272,7 @@ export class Timer555 {
   event(x) { return this.next(x) !== this.q; }
   begin(t, h) { this.late = h > 0.9 * this.H ? this.fix * 0.3 / h : 0; }
   accept(x, h, t, sim) {
-    const n = this.next(x); this.H = sim.h; if (h > 0.9 * this.H) this.fix *= 0.7;
+    const n = this.next(x); this.H = sim.h; if (h > 0.9 * this.H) this.fix = Math.abs(this.fix) > 1e-18 ? this.fix * 0.7 : 0;
     if (n !== this.q) { const v = n ? x[this.trg] - x[this.mid] : x[this.thr] - x[this.cv], p = this.pv[n], d = v - p, f = d ? Math.min(1, Math.max(0, -p / d)) : 1; this.fix += (1 - f) * (n - this.q) * h; this.q = n; }
     this.pv[1] = x[this.trg] - x[this.mid]; this.pv[0] = x[this.thr] - x[this.cv];
   }

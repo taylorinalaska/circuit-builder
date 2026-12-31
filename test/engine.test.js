@@ -36,3 +36,9 @@ test('JFET and MOSFET', () => {
 test('OTA transconductance', () => {
   const c = new Circuit(), [p, n] = rails(c), a = c.node(), o = c.node(), i = c.node(); c.R(p, a, 22e3); c.R(o, 0, 1e4); c.fix(i, () => 0.005); const u = c.add(new D.OTA(i, 0, o, a, p, n)); const s = new Simulator(c); run(s, 0.01); near(s.x[o], u.ia * Math.tanh(0.005 / 2 / VT) * 1e4, 1e-3); near(u.ia, (24 - 1.25) / 22e3, 5e-5); });
 test('regulator', () => { const c = new Circuit(), i = c.node(), o = c.node(); c.fix(i, rail(12)); c.add(new D.Regulator(i, o, 0, { v: 5 })); c.R(o, 0, 100); const s = new Simulator(c); run(s, 0.01); near(s.x[o], 5, 0.02); near(s.supplyCurrent(i), 0.05, 0.001); });
+
+test('a chip without power costs no extra work, and still starts and stops cleanly', () => {
+  let on = 0; const c = new Circuit(), v = c.node(), a = c.node(), o = c.node(); c.fix(v, () => on ? 12 : 0); c.R(a, 0, 1e5); c.R(o, 0, 1e5);
+  c.add(new D.Logic([a], [o], v, 0, i => [!i[0]])); const s = new Simulator(c), run = n => { for (let i = 0; i < n; i++) s.frame(); };
+  run(100); const idle = s.refines; run(500); assert.equal(s.refines, idle); on = 1; run(100); assert.ok(s.x[o] > 11.5, `output ${s.x[o]}`); on = 0; run(100); assert.ok(Math.abs(s.x[o]) < 0.05); const off = s.refines; run(500); assert.equal(s.refines, off);
+});

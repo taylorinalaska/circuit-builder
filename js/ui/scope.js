@@ -3,13 +3,15 @@ import { chColors } from '../parts/catalog.js';
 import { fmt, noteName } from '../units.js';
 const N = 1 << 19;
 export class Scope {
-  constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.ring = [0, 1, 2, 3].map(() => new Float32Array(N)); this.w = [0, 0, 0, 0]; this.active = []; this.dt = 1 / 192000; this.tdiv = 0.002; this.vdiv = [2, 2, 2, 2]; this.off = [0, 0, 0, 0]; this.trig = 'auto'; this.hold = false; this.mode = 'scope'; this.meas = []; this.slow = [0, 1, 2, 3].map(() => ({ mn: new Float32Array(20000), mx: new Float32Array(20000), w: 0, a: 1e9, b: -1e9, n: 0 })); }
-  setActive(ch) { this.active = [...new Set(ch)].sort(); }
+  constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.ring = [0, 1, 2, 3].map(() => new Float32Array(N)); this.w = [0, 0, 0, 0]; this.active = []; this.dt = 1 / 192000; this.tdiv = 0.002; this.vdiv = [2, 2, 2, 2]; this.off = [0, 0, 0, 0]; this.trig = 'auto'; this.hold = false; this.rate = 15; this.dirty = true; this.fresh = false; this.drawn = 0; this.mode = 'scope'; this.meas = []; this.slow = [0, 1, 2, 3].map(() => ({ mn: new Float32Array(20000), mx: new Float32Array(20000), w: 0, a: 1e9, b: -1e9, n: 0 })); }
+  setActive(ch) { const a = [...new Set(ch)].sort(); if (a.join() !== this.active.join()) this.dirty = true; this.active = a; }
+  /** draws when a setting changed, or when there is new signal and the chosen refresh rate allows it */
+  tick(t) { if (!this.dirty && !(this.fresh && t - this.drawn > 1000 / this.rate - 4)) return; this.drawn = t; this.dirty = this.fresh = false; this.draw(); }
   push(m) {
-    if (this.hold) return; if (m.dt !== this.dt) { this.dt = m.dt; this.w = [0, 0, 0, 0]; } this.setActive(m.ch); const per = Math.round(0.001 / m.dt);
+    if (this.hold) return; this.fresh = true; if (m.dt !== this.dt) { this.dt = m.dt; this.w = [0, 0, 0, 0]; } this.setActive(m.ch); const per = Math.round(0.001 / m.dt);
     m.ch.forEach((c, i) => { const r = this.ring[c], d = m.data[i], s = this.slow[c]; let w = this.w[c]; for (let k = 0; k < d.length; k++) { const v = d[k]; r[w & (N - 1)] = v; w++; if (v < s.a) s.a = v; if (v > s.b) s.b = v; if (++s.n >= per) { s.mn[s.w % 20000] = s.a; s.mx[s.w % 20000] = s.b; s.w++; s.a = 1e9; s.b = -1e9; s.n = 0; } } this.w[c] = w; });
   }
-  resize() { const r = devicePixelRatio || 1, b = this.cv.getBoundingClientRect(); this.W = b.width; this.H = b.height; this.cv.width = b.width * r; this.cv.height = b.height * r; this.r = r; }
+  resize() { const r = devicePixelRatio || 1, b = this.cv.getBoundingClientRect(); this.W = b.width; this.H = b.height; this.cv.width = b.width * r; this.cv.height = b.height * r; this.r = r; this.dirty = true; }
   measure(c) { // last quarter second
     const r = this.ring[c], w = this.w[c], n = Math.min(w, Math.round(0.25 / this.dt)); if (n < 100) return null; let mn = 1e9, mx = -1e9, s = 0, q = 0; for (let i = w - n; i < w; i++) { const v = r[i & (N - 1)]; if (v < mn) mn = v; if (v > mx) mx = v; s += v; q += v * v; }
     const mid = (mn + mx) / 2, h = (mx - mn) * 0.1; let up = false, first = 0, last = 0, k = 0; if (mx - mn > 0.002) for (let i = w - n + 1; i < w; i++) { const v = r[i & (N - 1)], p = r[(i - 1) & (N - 1)]; if (v < mid - h) up = true; else if (up && v >= mid) { up = false; const t = i - (v - mid) / ((v - p) || 1); if (!k++) first = t; last = t; } }
