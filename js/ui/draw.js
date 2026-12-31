@@ -188,12 +188,13 @@ export class Renderer {
   battery(p, d, q, [r, b], sel) { this.leads(p, d, r, b, [1, 3]); this.box(p.x, p.y, 4, 3, 0.25, '#23272d', sel ? '#fff' : '#454c55'); this.box(p.x, p.y + 2.1, 4, 0.9, 0.2, '#c98b2f'); this.text(fmt(q.v, 'V'), p.x + 2, p.y + 1.05, { size: 1, bold: true }); this.text('+', p.x + 1, p.y + 2.55, { size: 0.85, bold: true, color: '#111' }); this.text('−', p.x + 3, p.y + 2.55, { size: 0.85, bold: true, color: '#111' }); this.handles([r, b]); }
   dmm(p, d, q, [r, b], sel) {
     const { g } = this; this.leads(p, d, r, b, [1.2, 3.8]);
-    this.box(p.x, p.y, d.w, d.h, 0.45, '#e0a526', sel ? '#fff' : '#8f6712'); this.box(p.x + 0.35, p.y + 0.4, d.w - 0.7, 1.9, 0.15, '#c3cfb4', '#3c4238'); const t = this.readings[p.id] ?? '----'; this.text(t, p.x + d.w - 0.55, p.y + 1.2, { size: t.length > 9 ? 0.72 : 0.95, mono: true, bold: true, color: '#1b211a', align: 'right' }); this.text(d.params[0].opts.find(o => o[0] === q.mode)?.[1] ?? '', p.x + 0.55, p.y + 2.02, { size: 0.4, color: '#38402f', align: 'left' });
+    this.box(p.x, p.y, d.w, d.h, 0.45, '#e0a526', sel ? '#fff' : '#8f6712'); this.box(p.x + 0.35, p.y + 0.4, d.w - 0.7, 1.9, 0.15, '#c3cfb4', '#3c4238'); const t = this.readings[p.id] ?? '----'; this.text(t, p.x + d.w - 0.55, p.y + 1.2, { size: t.length > 9 ? 0.65 : t.length > 7 ? 0.76 : 0.95, mono: true, bold: true, color: '#1b211a', align: 'right' }); this.text(d.params[0].opts.find(o => o[0] === q.mode)?.[1] ?? '', p.x + 0.55, p.y + 2.02, { size: 0.4, color: '#38402f', align: 'left' });
     this.text('click to change mode', p.x + d.w / 2, p.y + 2.9, { size: 0.42, color: '#4b370a' }); g.fillStyle = '#e2483d'; g.beginPath(); g.arc(p.x + 1.2, p.y + 3.55, 0.2, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(p.x + 3.8, p.y + 3.55, 0.2, 0, 7); g.fill(); this.handles([r, b]);
   }
   overlay(ui) {
     const { g } = this; if (ui.ghost) this.part(ui.ghost, true);
     if (ui.wire) { g.strokeStyle = ui.wire.color; g.lineWidth = 0.24; g.setLineDash([0.4, 0.3]); this.line(...ui.wire.preview); g.setLineDash([]); }
+    for (const [x, y, t] of ui.marks ?? []) { const k = Math.max(1, 13 / this.view.z); g.strokeStyle = '#36c5ff'; g.lineWidth = 0.16 * k; g.beginPath(); g.arc(x, y, 0.6 * k, 0, 7); g.stroke(); g.fillStyle = '#36c5ff'; g.beginPath(); g.arc(x + 1.15 * k, y - 1.15 * k, 0.72 * k, 0, 7); g.fill(); this.text(t, x + 1.15 * k, y - 1.15 * k, { size: 0.95 * k, bold: true, color: '#08202b' }); }
     if (ui.spot) { g.strokeStyle = '#ffb224'; g.lineWidth = 0.12; g.beginPath(); g.arc(...ui.spot, 0.42, 0, 7); g.stroke(); }
     if (ui.marquee) { const [a, b, c, d] = ui.marquee; g.fillStyle = 'rgba(255,178,36,.1)'; g.strokeStyle = '#ffb224'; g.lineWidth = 1 / this.view.z; g.fillRect(a, b, c - a, d - b); g.strokeRect(a, b, c - a, d - b); }
   }

@@ -3,6 +3,7 @@ import { PARTS } from './parts/catalog.js';
 import { pinPositions, splitWires } from './netlist.js';
 import { newId } from './panel.js';
 import { LAYOUTS } from './layouts.js';
+import { lessons, TIPS } from './lessons.js';
 import { DRUMS, QUANT, PICOSEQ, EUCLID, FM } from './mcu/sketches.js';
 
 /** for tools/layout.mjs: what belongs together, and a switch to get the examples before they are laid out */
@@ -46,6 +47,7 @@ const pinsOf = (type, m) => PARTS[type].pins.map(({ n }) => n === 'GND' ? 'gnd' 
 const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7];
 
 export const EXAMPLES = [
+  ...lessons(sheet),
   { id: 'drone', group: 1, name: 'Drone box (breadboard)', text: 'Two CD40106 oscillators and two knobs. The classic first synth.', make: () => sheet('real', ({ add, two, wire, R, C, note }) => {
     add('breadboard-half', 0, 0); add('battery', -6, -4).ends = [[7, 4], [7, 5]];
     add('40106', 8, 10); wire([8, 6], [8, 0], RED); wire([14, 13], [14, 17], BLK); wire([28, 1], [28, 17], BLK);
@@ -272,4 +274,5 @@ export const EXAMPLES = [
   }, 'teensyfm') },
 ];
 
-export const GROUPS = ['First steps', 'Sound sources', 'Shaping sound', 'Movement and control', 'Sequencers and CV', 'Microcontrollers'];
+for (const e of EXAMPLES) e.tips ??= TIPS[e.id];
+export const GROUPS = ['Learn the basics', 'Sound sources', 'Shaping sound', 'Movement and control', 'Sequencers and CV', 'Microcontrollers', 'Tutorials'], ORDER = [6, 0, 1, 2, 3, 4, 5];

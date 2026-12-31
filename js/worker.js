@@ -61,7 +61,7 @@ function state() {
   for (const { core } of c.mcus) if (core.port) for (const [n, i] of core.loose) st.avg[n] = st.min[n] = st.max[n] = core.port.bright(i) * core.port.logic;
   const mcus = c.mcus.map(({ part, core }) => { const o = core.out; core.out = ''; return { part, out: o, err: core.err, up: !!core.port?.on }; }); const warnings = []; for (const w of c.warns) { const m = w.fn(x); w.n = m ? Math.min(12, w.n + 1) : Math.max(0, w.n - 1); if (m) w.msg = m; if (w.n > 6) warnings.push({ part: w.part, msg: w.msg }); }
   let probe = null; if (sel && c.probes.has(sel)) { const o = c.probes.get(sel); probe = {}; const a = B.pa ??= {}; for (const k in o) { const v = o[k](x), key = sel + k; a[key] = key in a && typeof v === 'number' ? a[key] + (v - a[key]) * 0.25 : v; probe[k] = a[key]; } }
-  postMessage({ type: 'state', t: sim.t, load, os, fail: sim.nonconv, avg: st.avg, rms: st.rms, min: st.min, max: st.max, meters, lights, warnings, sel, probe, mcus, pins: sel ? B.nets.pins.get(sel) : null });
+  postMessage({ type: 'state', t: sim.t, load, os, fail: sim.nonconv, avg: st.avg, rms: st.rms, min: st.min, max: st.max, meters, lights, warnings, step: powered ? c.rack?.step ?? -1 : -1, sel, probe, mcus, pins: sel ? B.nets.pins.get(sel) : null });
 }
 function pump() { // called when the sound card wants more
   const t0 = performance.now(); while (queued < TARGET && performance.now() - t0 < 25) { const o = block(); queued += BLOCK; port.postMessage(o, [o.buffer]); quality(); } state();

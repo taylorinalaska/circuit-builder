@@ -4,9 +4,9 @@ Design analog synth circuits on a virtual breadboard or as a schematic, hear the
 
 **Try it:** https://taylorinalaska.github.io/circuit-builder/
 
-Press **Open** for 31 example circuits, from an LED and a resistor to an ESP32 drum machine. Find parts by name, by use or by value: type `10k` or `filter`. Right-click any pin to add a scope probe, a ground or a label there. Press **More**, then **Diagram**, to turn whatever you have built into a clean schematic that you can save or print.
+Press **Open** for two step-by-step tutorials and 41 example circuits, from an LED and a resistor to an ESP32 drum machine. The circuits under Learn the basics each teach one idea and suggest things to try. Find parts by name, by use or by value: type `10k` or `filter`. Right-click any pin to add a scope probe, a ground or a label there. Press **More**, then **Diagram**, to turn whatever you have built into a clean schematic that you can save or print.
 
-Press **Panel** to design a Eurorack front panel from the parts in your circuit, then play it: turn the knobs, flip the switches and patch cables to a clock, keys, an LFO or a ready-made voice. Save it as a real-size SVG or a PNG.
+Press **Panel** to design a Eurorack front panel from the parts in your circuit, then play it: turn the knobs, flip the switches and patch cables to the test gear: a clock, keys, an LFO and a ready-made voice. **Modules** adds a simple 4-step sequencer, VCO, envelope or VCA beside it, or hides any of them. Save it as a real-size SVG or a PNG.
 
 Press **Code** to write an Arduino sketch for an ESP32, Raspberry Pi Pico or Pico 2, Teensy 4.1 or Arduino Nano in your circuit. The sketch reads and drives the simulated pins, and has a serial monitor. It is run directly, not compiled for the chip, so timing is close but not exact.
 
