@@ -57,12 +57,12 @@ export const chColors = CH;
 part('fgen', { name: 'Signal generator', cat: 'Test gear', shape: 'block', w: 5, h: 3, bx: -1, by: -4, label: 'SIGNAL', color: '#26463f', pins: [{ n: 'OUT', x: 0, y: 0 }, { n: 'GND', x: 3, y: 0, gnd: true }], sub: p => p.wave === 'noise' ? 'noise' : p.wave === 'dc' ? fmt(+p.off, 'V') : `${p.wave} ${fmt(p.f, 'Hz')}`,
   params: [sel('wave', 'Wave', 'saw', [['sine', 'Sine'], ['triangle', 'Triangle'], ['saw', 'Saw'], ['square', 'Square / pulse'], ['noise', 'White noise'], ['dc', 'DC level']]), val('f', 'Frequency', 110, 'Hz', { min: 0.001, max: 40000, log: [0.05, 20000] }), num('amp', 'Level (V peak to peak)', 10, 0, 20, 0.1), num('off', 'Offset (V)', 0, -10, 10, 0.05), num('duty', 'Pulse width', 0.5, 0.02, 0.98, 0.01)],
   build(c, p, [a]) {
-    const q = { ...p }; let ph = 0, nz = 0, seed = 12345, last = -1;
+    const q = { ...p }, mark = () => { q.wave === 'noise' ? c.noisy?.add(a) : c.noisy?.delete(a); }; mark(); let ph = 0, nz = 0, seed = 12345, last = -1;
     const wave = (z, w, d) => w === 'sine' ? Math.sin(6.283185307 * z) : w === 'triangle' ? 1 - 4 * Math.abs(z - 0.5) : w === 'saw' ? 2 * z - 1 : w === 'square' ? (z < d ? 1 : -1) : 0;
     const s = new D.Source(a, 0, (t, h) => { if (!c.powered) return 0; if (q.wave === 'noise') return +q.off + q.amp / 6 * nz; if (q.wave === 'dc') return +q.off; const z = (ph + (t - last) * q.f) % 1; return +q.off + q.amp / 2 * wave(z < 0 ? 0 : z, q.wave, q.duty); }, 50);
     // phase moves only when a step is accepted, so replayed steps see the same signal
     s.accept = undefined; c.add(s); c.ticks.push(t => { if (last >= 0) ph = (ph + (t - last) * q.f) % 1; last = t; if (q.wave === 'noise') { let g = 0; for (let i = 0; i < 4; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; g += seed / 0x7fffffff - 0.5; } nz = g * 1.73; } });
-    return r => { Object.assign(q, r); return true; };
+    return r => { Object.assign(q, r); mark(); return true; };
   } });
 part('keyboard', { name: 'Keyboard (CV + gate)', cat: 'Test gear', shape: 'block', w: 5, h: 3, bx: -1, by: -4, label: 'KEYS 1V/oct', color: '#3f2f52', pins: [{ n: 'CV', x: 0, y: 0 }, { n: 'GATE', x: 1, y: 0 }, { n: 'GND', x: 3, y: 0, gnd: true }], sub: () => 'use Keys panel',
   params: [num('oct', 'Octave shift', 0, -3, 3, 1), num('glide', 'Glide (s)', 0, 0, 1, 0.01), num('gate', 'Gate level (V)', 5, 3, 12, 0.5)], desc: '0 V is C2 (65.4 Hz). Play with the on-screen keys or your computer keyboard: A W S E D F ...',

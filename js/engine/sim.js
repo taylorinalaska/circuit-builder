@@ -133,7 +133,7 @@ export class Simulator {
     let redo = this.fresh === 1 || this._solve(L, t1, 12);
     if (!redo) {
       const { x, xp, xn } = this, D = this.m.D;
-      if (!this.fresh) for (let i = 0; i < D.length; i++) { const k = D[i], e = xn[k] - 2 * x[k] + xp[k]; if (e > 1 || e < -1) { redo = 1; break; } }
+      if (!this.fresh) for (let i = 0; i < D.length; i++) { const k = D[i], e = xn[k] - 2 * x[k] + xp[k]; if ((e > 1 || e < -1) && !this.c.noisy?.has(k)) { redo = 1; break; } } // a noise source jumps every step, with no edge to find
       if (!redo) for (let i = 0; i < this.eventDevs.length; i++) if (this.eventDevs[i].event(xn)) { redo = 1; break; }
     }
     if (!redo) { this._commit(L, t1); this.fresh = 0; return; }

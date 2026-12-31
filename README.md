@@ -4,6 +4,8 @@ Design analog synth circuits on a virtual breadboard or as a schematic, hear the
 
 **Try it:** https://taylorinalaska.github.io/circuit-builder/
 
+Press **Open** for 21 example circuits, from an LED and a resistor to a voltage-controlled filter. Press **Diagram** to turn whatever you have built into a clean schematic that you can save or print.
+
 ## Run it on your computer
 
 Needs [Node.js](https://nodejs.org) 22 or newer, and nothing else. On Windows, double-click `Start Circuit Builder.bat`. Elsewhere, run `node server.mjs` and open http://localhost:4173.

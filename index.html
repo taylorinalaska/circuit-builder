@@ -6,8 +6,8 @@
   <div class="grp"><button id="bOpen">Open</button><button id="bSave" title="Ctrl+S">Save</button><button id="bNew">New</button></div>
   <input id="name" aria-label="Circuit name" spellcheck="false" maxlength="60">
   <div class="grp"><button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Y)">Redo</button></div>
-  <div class="grp"><button id="bWire" title="Wire tool (W)" aria-pressed="false">Wire</button><button id="bRot" title="Rotate (R)">Rotate</button><button id="bDel" title="Delete (Del)">Delete</button><button id="bFit" title="Zoom to fit (F)">Fit</button></div>
-  <div class="grp"><button id="bView" title="Switch between part pictures and schematic symbols">Symbols</button><button id="bHeat" title="Colour wires by voltage" aria-pressed="false">Voltages</button></div>
+  <div class="grp"><button id="bWire" title="Wire tool (W)" aria-pressed="false">Wire</button><button id="bRot" title="Rotate (R)">Rotate</button><button id="bDel" title="Delete (Del)">Delete</button></div>
+  <div class="grp"><button id="bView" title="Switch between part pictures and schematic symbols">Symbols</button><button id="bDia" title="Draw a clean schematic of this circuit, to save or print">Diagram</button><button id="bHeat" title="Colour wires by voltage" aria-pressed="false">Voltages</button></div>
   <span class="gap"></span>
   <label class="vol" title="Volume of your speakers only">Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5"></label>
   <button id="bRec" title="Record the sound to a WAV file">Record</button>
@@ -15,7 +15,7 @@
 </header>
 <main>
   <aside id="parts"><input id="search" type="search" placeholder="Find a part, e.g. TL072" aria-label="Find a part"><div id="list"></div></aside>
-  <section id="bench"><canvas id="cv" tabindex="0" aria-label="Workbench"></canvas><div id="tip" hidden></div><div id="hint"></div><div id="alert" role="alert" hidden></div></section>
+  <section id="bench"><canvas id="cv" tabindex="0" aria-label="Workbench"></canvas><div id="tip" hidden></div><div id="hint"></div><div id="zoom" role="group" aria-label="View"><button id="bHand" title="Hand: drag from anywhere to move around (H)" aria-pressed="false">Hand</button><button id="bOut" title="Zoom out (−)" aria-label="Zoom out">−</button><output id="zoomPct">100%</output><button id="bIn" title="Zoom in (+). Click a part first to zoom in on it." aria-label="Zoom in">+</button><button id="bFit" title="Show the whole circuit (F)">Fit</button></div><div id="alert" role="alert" hidden></div></section>
   <aside id="insp"></aside>
 </main>
 <footer id="dock">
@@ -24,5 +24,6 @@
   <div id="pKeys" hidden><div id="piano"></div><p id="keyMsg"></p></div>
 </footer>
 <dialog id="dlg"></dialog>
+<dialog id="dia" aria-label="Diagram"><div class="bar"><b>Diagram</b><span id="diaMsg"></span><span class="gap"></span><button id="dOut" aria-label="Zoom out">−</button><button id="dIn" aria-label="Zoom in">+</button><button id="dFit">Fit</button><button id="dSvg" title="Sharp at any size, for printing or editing">Save SVG</button><button id="dPng">Save PNG</button><button id="dPrint">Print</button><button id="dClose">Close</button></div><div id="sheet" tabindex="0"></div></dialog>
 <script type="module" src="js/ui/app.js"></script>
 </body></html>

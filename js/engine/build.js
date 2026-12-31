@@ -6,7 +6,7 @@ import { netlist, fullParams } from '../netlist.js';
 export function build(doc, { powered = true, rate = 48000, oversample = 4, keys = { note: 0, gate: 0 }, file = {} } = {}) {
   const nets = netlist(doc), c = new Circuit();
   for (let i = 1; i < nets.count; i++) c.node('n' + i); // net number = node number
-  Object.assign(c, { powered, keys, file, meters: [], lights: [], ticks: [] });
+  Object.assign(c, { powered, keys, file, noisy: new Set(), meters: [], lights: [], ticks: [] });
   let rails; c.autoRails = () => { if (!rails) { rails = [c.node('+12 auto'), c.node('−12 auto')]; c.fix(rails[0], t => 12 * Math.min(1, t / 0.002), '+12V'); c.fix(rails[1], t => -12 * Math.min(1, t / 0.002), '−12V'); } return rails; };
   for (const p of doc.parts) {
     const d = PARTS[p.type]; if (!d?.build) continue;

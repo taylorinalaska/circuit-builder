@@ -6,12 +6,14 @@ import { bodyBox, knobCenter, inverse, WIRE_COLORS } from './draw.js';
 const eq = (a, b) => a[0] === b[0] && a[1] === b[1];
 const segDist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
 
+export const isTrackpad = e => !e.deltaMode && (e.deltaX !== 0 || Math.abs(e.deltaY) < 50);
+
 export class Editor {
   /** hooks: changed(structural), param(part), select(), hold(id,on), redraw() */
   constructor(cv, rd, hooks) {
     this.cv = cv; this.rd = rd; this.h = hooks; this.doc = { v: 1, name: 'Untitled', view: 'real', parts: [], wires: [] }; this.undoS = []; this.redoS = []; this.snap = '';
     this.ui = { sel: new Set(), hover: null, hotNet: -1, nets: null, ghost: null, wire: null, spot: null, marquee: null, held: null, warned: new Set(), heat: false }; this.color = 0; this.mouse = [0, 0]; this.wireMode = false;
-    cv.addEventListener('pointerdown', e => this.down(e)); cv.addEventListener('pointermove', e => this.move(e)); cv.addEventListener('pointerup', e => this.up(e)); cv.addEventListener('pointercancel', e => this.up(e)); cv.addEventListener('contextmenu', e => e.preventDefault()); cv.addEventListener('wheel', e => this.wheel(e), { passive: false }); cv.addEventListener('dblclick', e => { if (this.ui.wire) this.finishWire(); }); cv.addEventListener('pointerleave', () => { this.ui.hover = null; this.ui.hotNet = -1; this.h.tip(null); });
+    this.touches = new Map(); cv.addEventListener('pointerdown', e => { if (!this.pinch(e, 'down')) this.down(e); }); cv.addEventListener('pointermove', e => { if (!this.pinch(e, 'move')) this.move(e); }); for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (!this.pinch(e, 'up')) this.up(e); }); cv.addEventListener('contextmenu', e => e.preventDefault()); cv.addEventListener('wheel', e => this.wheel(e), { passive: false }); cv.addEventListener('dblclick', e => { if (this.ui.wire) this.finishWire(); }); cv.addEventListener('pointerleave', () => { this.ui.hover = null; this.ui.hotNet = -1; this.h.tip(null); });
   }
   load(doc, fit = true) { this.doc = doc; doc.parts = doc.parts.filter(p => PARTS[p.type]); this.ui.sel.clear(); this.cancel(); this.undoS = []; this.redoS = []; this.snap = JSON.stringify(doc); this.refresh(false); if (fit) this.fit(); this.h.select(); }
   refresh(keep = true) { this.ui.nets = netlist(this.doc); this.h.changed(keep); }
@@ -53,7 +55,7 @@ export class Editor {
   pos(e) { const b = this.cv.getBoundingClientRect(); return this.rd.toWorld(e.clientX - b.left, e.clientY - b.top); }
   down(e) {
     this.cv.focus(); const pt = this.pos(e), g = pt.map(Math.round), ui = this.ui; this.cv.setPointerCapture(e.pointerId); this.start = pt; this.startPx = [e.clientX, e.clientY];
-    if (e.button === 1 || e.button === 2 || this.space) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, cancel: e.button === 2 }; return; }
+    if (e.button === 1 || e.button === 2 || this.space || this.hand) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, cancel: e.button === 2 }; this.cv.style.cursor = 'grabbing'; return; }
     if (ui.ghost) { this.drag = { t: 'place', g }; return; }
     if (ui.wire) { this.drag = { t: 'wire2' }; return; }
     if (this.wireMode) { this.startWire(g); return; }
@@ -69,11 +71,11 @@ export class Editor {
     const s = this.spotAt(pt); if (s && !e.shiftKey) { this.startWire(s); return; }
     const w = this.wireAt(pt); if (w) { this.select(w.id, e.shiftKey); this.drag = { t: 'move', g, last: [0, 0], orig: JSON.stringify(this.doc) }; return; }
     const b = this.boardAt(pt); if (b) { const y = pt[1] - b.y; if (y < -0.35 || y > 17.4 || pt[0] < b.x - 0.6 || (y > 8 && y < 9)) { this.select(b.id, e.shiftKey); this.drag = { t: 'move', g, last: [0, 0], orig: JSON.stringify(this.doc) }; return; } }
-    if (!e.shiftKey) this.select(null); this.drag = { t: 'marquee', base: new Set(ui.sel) };
+    if (!e.shiftKey) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, clear: true }; this.cv.style.cursor = 'grabbing'; return; } this.drag = { t: 'marquee', base: new Set(ui.sel) };
   }
   move(e) {
     const pt = this.pos(e), g = pt.map(Math.round), ui = this.ui, D = this.drag; this.mouse = pt; this.px = [e.clientX, e.clientY];
-    if (D?.t === 'pan') { const v = this.rd.view; v.x = D.v.x - (e.clientX - D.x) / v.z; v.y = D.v.y - (e.clientY - D.y) / v.z; if (Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) D.cancel = false; return this.h.redraw(); }
+    if (D?.t === 'pan') { const v = this.rd.view; v.x = D.v.x - (e.clientX - D.x) / v.z; v.y = D.v.y - (e.clientY - D.y) / v.z; if (Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) D.cancel = D.clear = false; return this.h.redraw(); }
     if (ui.ghost) { const p = ui.ghost, d = PARTS[p.type]; if (D?.t === 'place' && d.free && d.body !== true) { p.x = D.g[0]; p.y = D.g[1]; if (!eq(g, D.g)) p.ends = [[0, 0], [g[0] - p.x, g[1] - p.y]]; } else { p.x = g[0]; p.y = g[1]; } return this.h.redraw(); }
     if (ui.wire) { ui.wire.preview = this.route(g); ui.spot = this.spotAt(pt); return this.h.redraw(); }
     if (D?.t === 'end') { if (D.p) { const p = D.p; p.ends ??= PARTS[p.type].pins.map(n => rotate([n.x, n.y], p.rot || 0)); const o = p.ends[1 - D.k]; if (PARTS[p.type].body === true || p.x + o[0] !== g[0] || p.y + o[1] !== g[1]) p.ends[D.k] = [g[0] - p.x, g[1] - p.y]; } else D.w.pts[D.k] = g; ui.spot = this.spotAt(pt); return this.h.redraw(); }
@@ -83,12 +85,12 @@ export class Editor {
     // hovering
     const p = this.partAt(pt), hd = this.handleAt(pt), s = hd ? null : this.spotAt(pt); ui.spot = !p || this.wireMode ? s : null; const old = [ui.hover, ui.hotNet]; ui.hover = p?.id ?? (s && this.pinAt(s)?.p.id) ?? null; let tip = null; const w = !p && !s && this.wireAt(pt); ui.hotNet = -1;
     if (s && !p) { const n = ui.nets?.at(...s) ?? -1, q = this.pinAt(s); if (n >= 0) { ui.hotNet = n; const names = q ? PARTS[q.p.type] : null; tip = { net: n, title: q && !isBoard(q.p) ? `${q.p.ref ?? names.name} ${names.pins[q.k].n}` : '' }; } } else if (w) { ui.hotNet = ui.nets?.wires.get(w.id) ?? -1; tip = { net: ui.hotNet, title: '' }; } else if (p && PARTS[p.type].name) tip = { title: `${p.ref ? p.ref + '  ' : ''}${PARTS[p.type].name}` };
-    this.cv.style.cursor = this.space ? 'grab' : hd ? 'grab' : p ? (PARTS[p.type].turn && this.onKnob(p, pt) ? 'ns-resize' : PARTS[p.type].hold || PARTS[p.type].click ? 'pointer' : 'move') : s || this.wireMode ? 'crosshair' : w ? 'pointer' : 'default'; this.h.tip(tip, e.clientX, e.clientY); if (old[0] !== ui.hover || old[1] !== ui.hotNet || s) this.h.redraw(); else this.h.redraw();
+    this.cv.style.cursor = this.space || this.hand ? 'grab' : hd ? 'grab' : p ? (PARTS[p.type].turn && this.onKnob(p, pt) ? 'ns-resize' : PARTS[p.type].hold || PARTS[p.type].click ? 'pointer' : 'move') : s || this.wireMode ? 'crosshair' : w ? 'pointer' : 'default'; this.h.tip(tip, e.clientX, e.clientY); if (old[0] !== ui.hover || old[1] !== ui.hotNet || s) this.h.redraw(); else this.h.redraw();
   }
   onKnob(p, pt) { const [cx, cy, r] = knobCenter(PARTS[p.type]), [x, y] = inverse(p, ...pt); return Math.hypot(x - cx, y - cy) < r + 0.15; }
   up(e) {
     const D = this.drag, ui = this.ui, pt = this.pos(e), g = pt.map(Math.round); this.drag = null; const moved = this.startPx && Math.hypot(e.clientX - this.startPx[0], e.clientY - this.startPx[1]) > 4;
-    if (!D) return; if (D.t === 'pan') { if (D.cancel) this.cancel(); return; }
+    if (!D) return; if (D.t === 'pan') { if (D.cancel) this.cancel(); if (D.clear) this.select(null); this.cv.style.cursor = this.space || this.hand ? 'grab' : 'default'; return; }
     if (D.t === 'place') return this.place(e.shiftKey);
     if (D.t === 'wire1') { if (moved && !eq(g, ui.wire.pts[0])) this.wireClick(g, pt); return; }
     if (D.t === 'wire2') return this.wireClick(g, pt);
@@ -103,9 +105,32 @@ export class Editor {
     }
   }
   wheel(e) {
-    e.preventDefault(); const pt = this.pos(e), p = this.partAt(pt); if (p && PARTS[p.type].turn && !e.ctrlKey && this.onKnob(p, pt)) { const k = PARTS[p.type].turn; p.p[k] = +Math.max(0, Math.min(1, fullParams(p)[k] - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.02))).toFixed(4); this.h.param(p, true); clearTimeout(this.wt); this.wt = setTimeout(() => this.commitParam(p), 300); return this.h.redraw(); }
-    const v = this.rd.view, z = Math.max(4, Math.min(70, v.z * Math.exp(-e.deltaY * 0.0014))); v.x = pt[0] - (pt[0] - v.x) * v.z / z; v.y = pt[1] - (pt[1] - v.y) * v.z / z; v.z = z; this.h.redraw();
+    e.preventDefault(); const pt = this.pos(e), p = this.partAt(pt);
+    // One gesture keeps one meaning: a trackpad sends many small steps (or sideways ones), a mouse wheel sends big ones.
+    if (e.timeStamp - (this.wheelT ?? -1e9) > 250) this.pad = isTrackpad(e); this.wheelT = e.timeStamp;
+    if (this.pad && !e.ctrlKey) { this.rd.view.x += e.deltaX / this.rd.view.z; this.rd.view.y += e.deltaY / this.rd.view.z; return this.h.redraw(); }
+    if (p && PARTS[p.type].turn && !e.ctrlKey && this.onKnob(p, pt)) { const k = PARTS[p.type].turn; p.p[k] = +Math.max(0, Math.min(1, fullParams(p)[k] - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.02))).toFixed(4); this.h.param(p, true); clearTimeout(this.wt); this.wt = setTimeout(() => this.commitParam(p), 300); return this.h.redraw(); }
+    this.zoomAt(pt, Math.exp(-e.deltaY * (e.ctrlKey && Math.abs(e.deltaY) < 50 ? 0.01 : e.deltaMode ? 0.05 : 0.0014)));
   }
+  /** zoom by a factor, keeping the world point pt where it is on screen */
+  zoomAt(pt, k) { const v = this.rd.view, z = Math.max(4, Math.min(70, v.z * k)); v.x = pt[0] - (pt[0] - v.x) * v.z / z; v.y = pt[1] - (pt[1] - v.y) * v.z / z; v.z = z; this.h.redraw(); }
+  /** zoom buttons and keys: bring the selected parts to the middle, otherwise stay on the middle of the view */
+  zoomStep(k) {
+    const { rd } = this, l = [...this.ui.sel].flatMap(i => { const p = this.part(i); return p ? (isBoard(p) || !pinPositions(p).length ? [] : pinPositions(p)) : this.item(i)?.pts ?? []; });
+    if (l.length && k > 1) { const m = i => (Math.min(...l.map(q => q[i])) + Math.max(...l.map(q => q[i]))) / 2; rd.view.x = m(0) - rd.w / rd.view.z / 2; rd.view.y = m(1) - rd.h / rd.view.z / 2; }
+    this.zoomAt(rd.toWorld(rd.w / 2, rd.h / 2), k);
+  }
+  pan(dx, dy) { const v = this.rd.view; v.x += dx / v.z; v.y += dy / v.z; this.h.redraw(); }
+  /** two fingers on a touch screen: drag to move, spread to zoom */
+  pinch(e, what) {
+    if (e.pointerType !== 'touch') return false; const t = this.touches, two = () => { const [a, b] = [...t.values()], r = this.cv.getBoundingClientRect(); return { x: (a[0] + b[0]) / 2 - r.left, y: (a[1] + b[1]) / 2 - r.top, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
+    if (what === 'up') { t.delete(e.pointerId); const was = this.pinching; if (!t.size) this.pinching = null; return !!was; }
+    if (what === 'move' && !t.has(e.pointerId)) return false; t.set(e.pointerId, [e.clientX, e.clientY]);
+    if (what === 'down') { if (t.size < 2) return false; if (t.size === 2) { this.undoDrag(); const o = two(); this.pinching = { ...o, w: this.rd.toWorld(o.x, o.y), z: this.rd.view.z }; } return true; }
+    if (!this.pinching) return false; if (t.size < 2) return true; const n = two(), P = this.pinching, v = this.rd.view; v.z = Math.max(4, Math.min(70, P.z * n.d / P.d)); v.x = P.w[0] - n.x / v.z; v.y = P.w[1] - n.y / v.z; this.h.redraw(); return true;
+  }
+  /** a second finger landed: drop whatever the first one had started */
+  undoDrag() { const D = this.drag; this.drag = null; if (!D) return; if (D.t === 'move' || D.t === 'end') { this.doc = JSON.parse(this.snap); this.refresh(); } if (D.t === 'knob') this.commitParam(D.p); if (D.t === 'hold') { this.ui.held = null; this.h.hold(D.p.id, false); } if (D.t === 'wire1') this.ui.wire = null; this.ui.marquee = null; }
   select(id, add) { const s = this.ui.sel; if (!add) s.clear(); if (id) s.add(id); this.h.select(); this.h.redraw(); }
 
   // ---- placing parts
