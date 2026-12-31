@@ -5,7 +5,7 @@ import cvParts from './cv.js';
 import { BOARDS } from '../mcu/boards.js'; import { mcuPart } from '../mcu/part.js';
 
 export const PARTS = {};
-export const CATS = ['Boards', 'Power', 'Test gear', 'Passive', 'Controls', 'Diodes', 'Transistors', 'Op-amps', 'Microcontrollers', 'Synth chips', 'Timers & comparators', 'Logic', 'Converters & references', 'Regulators', 'Drawing'];
+export const CATS = ['Power', 'Test gear', 'Resistors & capacitors', 'Controls & jacks', 'Diodes', 'Transistors', 'Op-amps', 'Synth chips', 'Timers & comparators', 'Logic', 'Converters & references', 'Regulators', 'Microcontrollers', 'Breadboards', 'Labels & notes'];
 const val = (k, label, def, unit, o = {}) => ({ k, label, type: 'value', def, unit, ...o });
 const sel = (k, label, def, opts, o = {}) => ({ k, label, type: 'select', def, opts, ...o });
 const num = (k, label, def, min, max, step, o = {}) => ({ k, label, type: 'range', def, min, max, step, ...o });
@@ -26,10 +26,10 @@ export function boardHoles(cols) { // {x,y,s}: s names the strip each hole belon
   for (let c = 1; c < cols - 1; c++) if (c % 6 !== 0) for (const [y, s] of [[0, 'p1'], [1, 'n1'], [16, 'p2'], [17, 'n2']]) o.push({ x: c, y, s });
   return o;
 }
-part('breadboard', { name: 'Breadboard, 830 holes', cat: 'Boards', shape: 'board', cols: 63, pins: [], desc: 'Each column of five holes is joined. The long red and blue rails run the whole length.' });
-part('breadboard-half', { name: 'Breadboard, 400 holes', cat: 'Boards', shape: 'board', cols: 30, pins: [], desc: 'Half-size breadboard.' });
-part('note', { name: 'Text note', cat: 'Drawing', shape: 'note', pins: [], params: [{ k: 'text', label: 'Text', type: 'text', def: 'Note' }, num('size', 'Size', 1, 0.6, 4, 0.1)] });
-part('label', { name: 'Net label', cat: 'Drawing', shape: 'flag', pins: [{ n: 'net', x: 0, y: 0 }], params: [{ k: 'text', label: 'Name', type: 'text', def: 'CV' }], tag: p => p.text, color: '#8fb3ff', desc: 'Points with the same label name are connected, with no wire needed.' });
+part('breadboard', { name: 'Breadboard, 830 holes', cat: 'Breadboards', shape: 'board', cols: 63, pins: [], desc: 'Each column of five holes is joined. The long red and blue rails run the whole length.' });
+part('breadboard-half', { name: 'Breadboard, 400 holes', cat: 'Breadboards', shape: 'board', cols: 30, pins: [], desc: 'Half-size breadboard.' });
+part('note', { name: 'Text note', cat: 'Labels & notes', shape: 'note', pins: [], params: [{ k: 'text', label: 'Text', type: 'text', def: 'Note' }, num('size', 'Size', 1, 0.6, 4, 0.1)] });
+part('label', { name: 'Net label', cat: 'Labels & notes', shape: 'flag', pins: [{ n: 'net', x: 0, y: 0 }], params: [{ k: 'text', label: 'Name', type: 'text', def: 'CV' }], tag: p => p.text, color: '#8fb3ff', desc: 'Points with the same label name are connected, with no wire needed.' });
 
 // ---------- power
 const supply = (id, name, volts, color, tag) => part(id, { name, cat: 'Power', shape: 'flag', color, tag: () => tag, pins: [{ n: tag, x: 0, y: 0 }], volts,
@@ -83,24 +83,24 @@ part('audio-out', { name: 'Audio output (listen)', cat: 'Test gear', shape: 'blo
 part('speaker', { name: 'Speaker 8 Ω', cat: 'Test gear', shape: 'speaker', free: true, pins: lead('+', '−', 4), params: [val('r', 'Resistance', 8, 'Ω'), num('gain', 'Listening level', 1, 0, 4, 0.05)], build(c, p, [a, b]) { const r = c.R(a, b, p.r); c.audio.push({ l: a, r: a, ref: b, gain: p.gain / 2 }); c.probe('Power', x => (x[a] - x[b]) ** 2 * r.g); } });
 
 // ---------- passive
-part('resistor', { name: 'Resistor', cat: 'Passive', key: '1', shape: 'resistor', free: true, ref: 'R', pins: lead('1', '2'), params: [val('r', 'Resistance', 1e4, 'Ω', { series: 'r' }), sel('w', 'Rating', 0.25, [[0.125, '1/8 W'], [0.25, '1/4 W'], [0.5, '1/2 W'], [1, '1 W'], [5, '5 W']])], tag: p => short(p.r),
+part('resistor', { name: 'Resistor', cat: 'Resistors & capacitors', key: '1', shape: 'resistor', free: true, ref: 'R', pins: lead('1', '2'), params: [val('r', 'Resistance', 1e4, 'Ω', { series: 'r' }), sel('w', 'Rating', 0.25, [[0.125, '1/8 W'], [0.25, '1/4 W'], [0.5, '1/2 W'], [1, '1 W'], [5, '5 W']])], tag: p => short(p.r),
   build(c, p, [a, b]) { const r = c.R(a, b, p.r); c.probe('Current', x => (x[a] - x[b]) * r.g); c.probe('Power', x => (x[a] - x[b]) ** 2 * r.g); c.warn(x => { const w = (x[a] - x[b]) ** 2 * r.g; return w > p.w && `Resistor is burning ${fmt(w, 'W')}, above its ${p.w} W rating.`; }); return q => { c.sim.setR(r, q.r); p.w = q.w; return true; }; } });
-const cap = (id, name, def, polar, key) => part(id, { name, cat: 'Passive', key, shape: polar ? 'ecap' : 'cap', free: true, ref: 'C', pins: lead(polar ? '+' : '1', polar ? '−' : '2', polar ? 2 : 2), params: [val('c', 'Capacitance', def, 'F'), val('vmax', 'Voltage rating', polar ? 25 : 50, 'V')], tag: p => short(p.c),
+const cap = (id, name, def, polar, key) => part(id, { name, cat: 'Resistors & capacitors', key, shape: polar ? 'ecap' : 'cap', free: true, ref: 'C', pins: lead(polar ? '+' : '1', polar ? '−' : '2', polar ? 2 : 2), params: [val('c', 'Capacitance', def, 'F'), val('vmax', 'Voltage rating', polar ? 25 : 50, 'V')], tag: p => short(p.c),
   build(c, p, [a, b]) { const k = c.C(a, b, p.c); if (polar) c.R(a, b, 3 / Math.max(1e-9, p.c * 0.3)); c.probe('Current', () => k.i); c.probe('Voltage', () => k.v);
     c.warn(x => { const v = x[a] - x[b]; if (polar && v < -0.8) return 'Electrolytic capacitor is backwards. Swap + and −.'; if (Math.abs(v) > p.vmax) return `Capacitor sees ${fmt(v, 'V')}, above its ${p.vmax} V rating.`; });
     return q => { k.C = q.c; c.sim.touch(); return !polar; }; } });
 cap('capacitor', 'Capacitor', 1e-7, false, '2'); cap('ecap', 'Electrolytic capacitor', 1e-5, true, '3');
-part('inductor', { name: 'Inductor', cat: 'Passive', shape: 'inductor', free: true, ref: 'L', pins: lead('1', '2'), params: [val('l', 'Inductance', 0.01, 'H'), val('rs', 'Winding resistance', 10, 'Ω')], tag: p => short(p.l), build(c, p, [a, b]) { const l = c.L(a, b, p.l, p.rs); c.probe('Current', () => l.i); } });
-part('ldr', { name: 'Light-dependent resistor', cat: 'Passive', shape: 'ldr', free: true, ref: 'LDR', pins: lead('1', '2', 3), params: [num('light', 'Light', 0.5, 0, 1, 0.01)], tag: () => 'LDR', build(c, p, [a, b]) { const f = v => 1e6 * Math.pow(10, -3.5 * v), r = c.R(a, b, f(p.light)); c.probe('Resistance', () => 1 / r.g); return q => { c.sim.setR(r, f(q.light)); return true; }; } });
+part('inductor', { name: 'Inductor', cat: 'Resistors & capacitors', shape: 'inductor', free: true, ref: 'L', pins: lead('1', '2'), params: [val('l', 'Inductance', 0.01, 'H'), val('rs', 'Winding resistance', 10, 'Ω')], tag: p => short(p.l), build(c, p, [a, b]) { const l = c.L(a, b, p.l, p.rs); c.probe('Current', () => l.i); } });
+part('ldr', { name: 'Light-dependent resistor', cat: 'Resistors & capacitors', shape: 'ldr', free: true, ref: 'LDR', pins: lead('1', '2', 3), params: [num('light', 'Light', 0.5, 0, 1, 0.01)], tag: () => 'LDR', build(c, p, [a, b]) { const f = v => 1e6 * Math.pow(10, -3.5 * v), r = c.R(a, b, f(p.light)); c.probe('Resistance', () => 1 / r.g); return q => { c.sim.setR(r, f(q.light)); return true; }; } });
 
 // ---------- controls
 const taper = (z, t) => t === 'log' ? (z < 0.5 ? z * 0.3 : 0.15 + (z - 0.5) * 1.7) : z;
-const pot = (id, name, def, shape, dx) => part(id, { name, cat: 'Controls', key: id === 'pot' ? '7' : undefined, shape, ref: 'RV', pins: row(['1', 'wiper', '3'], dx), params: [val('r', 'Resistance', def, 'Ω'), num('pos', 'Position', 0.5, 0, 1, 0.001), sel('taper', 'Taper', 'lin', [['lin', 'Linear (B)'], ['log', 'Audio / log (A)']])], tag: p => (p.taper === 'log' ? 'A' : 'B') + short(p.r), turn: 'pos',
+const pot = (id, name, def, shape, dx) => part(id, { name, cat: 'Controls & jacks', key: id === 'pot' ? '7' : undefined, shape, ref: 'RV', pins: row(['1', 'wiper', '3'], dx), params: [val('r', 'Resistance', def, 'Ω'), num('pos', 'Position', 0.5, 0, 1, 0.001), sel('taper', 'Taper', 'lin', [['lin', 'Linear (B)'], ['log', 'Audio / log (A)']])], tag: p => (p.taper === 'log' ? 'A' : 'B') + short(p.r), turn: 'pos',
   build(c, p, [a, w, b]) { const f = q => { const z = taper(q.pos, q.taper); return [Math.max(1, q.r * z), Math.max(1, q.r * (1 - z))]; }, [x1, x2] = f(p), r1 = c.R(a, w, x1), r2 = c.R(w, b, x2); c.probe('1 to wiper', () => 1 / r1.g); c.probe('Wiper to 3', () => 1 / r2.g); return q => { const [y1, y2] = f(q); c.sim.setR(r1, y1); c.sim.setR(r2, y2); return true; }; }, desc: 'Drag the knob or scroll over it to turn it while the circuit runs.' });
 pot('pot', 'Potentiometer', 1e5, 'pot', 2); pot('trimmer', 'Trimmer', 1e4, 'trimmer', 1);
-part('switch', { name: 'Switch, on/off', cat: 'Controls', shape: 'switch', ref: 'SW', pins: row(['1', '2'], 3), params: [sel('on', 'State', 0, [[0, 'Off'], [1, 'On']])], click: 'on', build(c, p, [a, b]) { const r = c.R(a, b, +p.on ? 0.05 : 1e11); return q => { c.sim.setR(r, +q.on ? 0.05 : 1e11, false); return true; }; }, desc: 'Click the lever to flip it.' });
-part('spdt', { name: 'Switch, two-way', cat: 'Controls', shape: 'spdt', ref: 'SW', pins: row(['A', 'common', 'B'], 2), params: [sel('on', 'Position', 0, [[0, 'A'], [1, 'B']])], click: 'on', build(c, p, [a, m, b]) { const r = c.R(a, m, +p.on ? 1e11 : 0.05), s = c.R(b, m, +p.on ? 0.05 : 1e11); return q => { c.sim.setR(r, +q.on ? 1e11 : 0.05, false); c.sim.setR(s, +q.on ? 0.05 : 1e11, false); return true; }; }, desc: 'Click the lever to flip it.' });
-part('button', { name: 'Push button', cat: 'Controls', shape: 'button', ref: 'SW', pins: row(['1', '2'], 2), params: [], hold: true, build(c, p, [a, b]) { const r = c.R(a, b, 1e11); return q => { c.sim.setR(r, q.held ? 0.05 : 1e11, false); return true; }; }, desc: 'Press and hold with the mouse.' });
+part('switch', { name: 'Switch, on/off', cat: 'Controls & jacks', shape: 'switch', ref: 'SW', pins: row(['1', '2'], 3), params: [sel('on', 'State', 0, [[0, 'Off'], [1, 'On']])], click: 'on', build(c, p, [a, b]) { const r = c.R(a, b, +p.on ? 0.05 : 1e11); return q => { c.sim.setR(r, +q.on ? 0.05 : 1e11, false); return true; }; }, desc: 'Click the lever to flip it.' });
+part('spdt', { name: 'Switch, two-way', cat: 'Controls & jacks', shape: 'spdt', ref: 'SW', pins: row(['A', 'common', 'B'], 2), params: [sel('on', 'Position', 0, [[0, 'A'], [1, 'B']])], click: 'on', build(c, p, [a, m, b]) { const r = c.R(a, m, +p.on ? 1e11 : 0.05), s = c.R(b, m, +p.on ? 0.05 : 1e11); return q => { c.sim.setR(r, +q.on ? 1e11 : 0.05, false); c.sim.setR(s, +q.on ? 0.05 : 1e11, false); return true; }; }, desc: 'Click the lever to flip it.' });
+part('button', { name: 'Push button', cat: 'Controls & jacks', shape: 'button', ref: 'SW', pins: row(['1', '2'], 2), params: [], hold: true, build(c, p, [a, b]) { const r = c.R(a, b, 1e11); return q => { c.sim.setR(r, q.held ? 0.05 : 1e11, false); return true; }; }, desc: 'Press and hold with the mouse.' });
 
 // ---------- diodes
 const diode = (id, name, m, extra = {}) => part(id, { name, cat: 'Diodes', shape: 'diode', free: true, ref: 'D', pins: lead('A', 'K', 3), tag: () => name.split(' ')[0], build(c, p, [a, k]) { const d = c.add(new D.Diode(a, k, m)); c.probe('Current', x => d.current(x)); c.warn(x => d.current(x) > (m.imax ?? 0.3) && `${name} is carrying ${fmt(d.current(x), 'A')}, more than it can take.`); }, ...extra });

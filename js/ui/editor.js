@@ -14,7 +14,7 @@ export class Editor {
   constructor(cv, rd, hooks) {
     this.cv = cv; this.rd = rd; this.h = hooks; this.doc = { v: 1, name: 'Untitled', view: 'real', parts: [], wires: [] }; this.undoS = []; this.redoS = []; this.snap = '';
     this.ui = { sel: new Set(), hover: null, hotNet: -1, nets: null, ghost: null, wire: null, spot: null, marquee: null, held: null, warned: new Set(), heat: false }; this.color = 0; this.mouse = [0, 0]; this.wireMode = false;
-    this.touches = new Map(); cv.addEventListener('pointerdown', e => { if (!this.pinch(e, 'down')) this.down(e); }); cv.addEventListener('pointermove', e => { if (!this.pinch(e, 'move')) this.move(e); }); for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (!this.pinch(e, 'up')) this.up(e); }); cv.addEventListener('contextmenu', e => e.preventDefault()); cv.addEventListener('wheel', e => this.wheel(e), { passive: false }); cv.addEventListener('dblclick', e => { if (this.ui.wire) this.finishWire(); }); cv.addEventListener('pointerleave', () => { this.ui.hover = null; this.ui.hotNet = -1; this.h.tip(null); });
+    this.touches = new Map(); cv.addEventListener('pointerdown', e => { if (!this.pinch(e, 'down')) this.down(e); }); cv.addEventListener('pointermove', e => { if (!this.pinch(e, 'move')) this.move(e); }); for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (!this.pinch(e, 'up')) this.up(e); }); cv.addEventListener('contextmenu', e => e.preventDefault()); cv.addEventListener('wheel', e => this.wheel(e), { passive: false }); cv.addEventListener('dblclick', e => { if (this.ui.wire) return this.finishWire(); if (this.ui.ghost) return; const pt = this.pos(e), p = this.partAt(pt), d = p && PARTS[p.type]; if (p && !d.click && !d.hold && p.type !== 'dmm' && !(d.turn && this.onKnob(p, pt)) && this.ui.sel.has(p.id)) this.h.editPart(); }); cv.addEventListener('pointerleave', () => { this.ui.hover = null; this.ui.hotNet = -1; this.h.tip(null); });
   }
   load(doc, fit = true) { this.doc = doc; doc.parts = doc.parts.filter(p => PARTS[p.type]); this.ui.sel.clear(); this.cancel(); this.undoS = []; this.redoS = []; this.snap = JSON.stringify(doc); this.refresh(false); if (fit) this.fit(); this.h.select(); }
   refresh(keep = true) { this.ui.nets = netlist(this.doc); this.h.changed(keep); }
@@ -58,7 +58,7 @@ export class Editor {
   pos(e) { const b = this.cv.getBoundingClientRect(); return this.rd.toWorld(e.clientX - b.left, e.clientY - b.top); }
   down(e) {
     this.cv.focus(); const pt = this.pos(e), g = pt.map(Math.round), ui = this.ui; this.cv.setPointerCapture(e.pointerId); this.start = pt; this.startPx = [e.clientX, e.clientY];
-    if (e.button === 1 || e.button === 2 || this.space || this.hand) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, cancel: e.button === 2 }; this.cv.style.cursor = 'grabbing'; return; }
+    if (e.button === 1 || e.button === 2 || this.space || this.hand) { this.drag = { t: 'pan', x: e.clientX, y: e.clientY, v: { ...this.rd.view }, cancel: e.button === 2, menu: e.button === 2 && !ui.ghost && !ui.wire && !this.wireMode }; this.cv.style.cursor = 'grabbing'; return; }
     if (ui.ghost) { [ui.ghost.x, ui.ghost.y] = g; this.drag = { t: 'place', g }; return this.h.redraw(); }
     if (ui.wire) { this.drag = { t: 'wire2' }; return; }
     if (this.wireMode) { this.startWire(g); return; }
@@ -78,7 +78,7 @@ export class Editor {
   }
   move(e) {
     const pt = this.pos(e), g = pt.map(Math.round), ui = this.ui, D = this.drag; this.mouse = pt; this.px = [e.clientX, e.clientY];
-    if (D?.t === 'pan') { const v = this.rd.view; v.x = D.v.x - (e.clientX - D.x) / v.z; v.y = D.v.y - (e.clientY - D.y) / v.z; if (Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) D.cancel = D.clear = false; return this.h.redraw(); }
+    if (D?.t === 'pan') { const v = this.rd.view; v.x = D.v.x - (e.clientX - D.x) / v.z; v.y = D.v.y - (e.clientY - D.y) / v.z; if (Math.hypot(e.clientX - D.x, e.clientY - D.y) > 4) D.cancel = D.clear = D.menu = false; return this.h.redraw(); }
     if (ui.ghost) { const p = ui.ghost, d = PARTS[p.type]; if (D?.t === 'place' && d.free && d.body !== true) { p.x = D.g[0]; p.y = D.g[1]; if (!eq(g, D.g)) p.ends = [[0, 0], [g[0] - p.x, g[1] - p.y]]; } else { p.x = g[0]; p.y = g[1]; } return this.h.redraw(); }
     if (ui.wire) { ui.wire.preview = this.route(g); ui.spot = this.spotAt(pt); return this.h.redraw(); }
     if (D?.t === 'end') { if (D.p) { const p = D.p; p.ends ??= PARTS[p.type].pins.map(n => rotate([n.x, n.y], p.rot || 0)); const o = p.ends[1 - D.k]; if (PARTS[p.type].body === true || p.x + o[0] !== g[0] || p.y + o[1] !== g[1]) p.ends[D.k] = [g[0] - p.x, g[1] - p.y]; } else D.w.pts[D.k] = g; ui.spot = this.spotAt(pt); return this.h.redraw(); }
@@ -90,10 +90,14 @@ export class Editor {
     if (s && !p) { const n = ui.nets?.at(...s) ?? -1, q = this.pinAt(s); if (n >= 0) { ui.hotNet = n; const names = q ? PARTS[q.p.type] : null; tip = { net: n, title: q && !isBoard(q.p) ? `${q.p.ref ?? names.name} ${names.pins[q.k].n}` : '' }; } } else if (w) { ui.hotNet = ui.nets?.wires.get(w.id) ?? -1; tip = { net: ui.hotNet, title: '' }; } else if (p && PARTS[p.type].name) tip = { title: `${p.ref ? p.ref + '  ' : ''}${PARTS[p.type].name}` };
     this.cv.style.cursor = this.space || this.hand ? 'grab' : hd ? 'grab' : p ? (PARTS[p.type].turn && this.onKnob(p, pt) ? 'ns-resize' : PARTS[p.type].hold || PARTS[p.type].click ? 'pointer' : 'move') : s || this.wireMode ? 'crosshair' : w ? 'pointer' : 'default'; this.h.tip(tip, e.clientX, e.clientY); if (old[0] !== ui.hover || old[1] !== ui.hotNet || s) this.h.redraw(); else this.h.redraw();
   }
+  /** right-click: pick what is under the pointer, then offer what can be done to it */
+  menu(pt, e) { const spot = this.spotAt(pt), it = this.partAt(pt) ?? (spot && this.pinAt(spot)?.p) ?? (spot && !this.wireAt(pt) ? null : this.wireAt(pt)); if (it && !this.ui.sel.has(it.id)) this.select(it.id); this.mouse = pt; this.h.tip(null); this.h.menu(e.clientX, e.clientY, { spot: this.partAt(pt) ? null : spot, item: it?.id ?? null }); }
+  /** puts a part with its first pin on this point */
+  placeAt(type, g) { this.beginPlace(type); const u = this.ui.ghost, [q] = pinPositions(u); u.x += g[0] - q[0]; u.y += g[1] - q[1]; this.place(); }
   onKnob(p, pt) { const [cx, cy, r] = knobCenter(PARTS[p.type]), [x, y] = inverse(p, ...pt); return Math.hypot(x - cx, y - cy) < r + 0.15; }
   up(e) {
     const D = this.drag, ui = this.ui, pt = this.pos(e), g = pt.map(Math.round); this.drag = null; const moved = this.startPx && Math.hypot(e.clientX - this.startPx[0], e.clientY - this.startPx[1]) > 4;
-    if (!D) return; if (D.t === 'pan') { if (D.cancel) this.cancel(); if (D.clear) this.select(null); this.cv.style.cursor = this.space || this.hand ? 'grab' : 'default'; return; }
+    if (!D) return; if (D.t === 'pan') { if (D.cancel) this.cancel(); if (D.clear) this.select(null); this.cv.style.cursor = this.space || this.hand ? 'grab' : 'default'; if (D.menu) this.menu(pt, e); return; }
     if (D.t === 'place') return this.place(e.shiftKey);
     if (D.t === 'wire1') { if (moved && !eq(g, ui.wire.pts[0])) this.wireClick(g, pt); return; }
     if (D.t === 'wire2') return this.wireClick(g, pt);
@@ -140,7 +144,7 @@ export class Editor {
   beginPlace(type) { this.cancel(); const d = PARTS[type], [x, y] = this.mouse.map(Math.round); this.ui.ghost = { id: 'ghost', type, x, y, rot: 0, p: { ...defaults(d), ...(this.last?.[type] ?? {}) }, ends: d.free ? d.pins.map(n => [n.x, n.y]) : undefined }; this.ui.sel.clear(); this.h.select(); this.h.redraw(); }
   place(again) {
     const p = { ...this.ui.ghost, id: this.id(), ref: this.nextRef(PARTS[this.ui.ghost.type].ref), p: { ...this.ui.ghost.p } }; if (p.type === 'probe') { const used = new Set(this.doc.parts.filter(q => q.type === 'probe').map(q => +q.p.ch)); p.p.ch = [1, 2, 3, 4].find(c => !used.has(c)) ?? 1; }
-    if (isBoard(p)) this.doc.parts.unshift(p); else this.doc.parts.push(p); if (!isBoard(p)) this.junctions(pinPositions(p)); const t = p.type; this.ui.ghost = null; this.ui.sel = new Set([p.id]); this.commit(); this.h.select(); if (again) { const r = p.rot, en = p.ends; this.beginPlace(t); this.ui.ghost.rot = r; if (en) this.ui.ghost.ends = structuredClone(en); }
+    if (isBoard(p)) this.doc.parts.unshift(p); else this.doc.parts.push(p); if (!isBoard(p)) this.junctions(pinPositions(p)); const t = p.type; this.ui.ghost = null; this.ui.sel = new Set([p.id]); this.commit(); this.h.select(); if (!again) this.h.placed?.(p); if (again) { const r = p.rot, en = p.ends; this.beginPlace(t); this.ui.ghost.rot = r; if (en) this.ui.ghost.ends = structuredClone(en); }
   }
   rotate() {
     const ui = this.ui, turn = p => { if (PARTS[p.type].body === true) return; if (p.ends) { const o = p.ends[0]; p.ends = p.ends.map(q => { const [x, y] = rotate([q[0] - o[0], q[1] - o[1]], 1); return [o[0] + x, o[1] + y]; }); } else p.rot = ((p.rot || 0) + 1) % 4; };

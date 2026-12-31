@@ -4,7 +4,7 @@ Design analog synth circuits on a virtual breadboard or as a schematic, hear the
 
 **Try it:** https://taylorinalaska.github.io/circuit-builder/
 
-Press **Open** for 31 example circuits, from an LED and a resistor to an ESP32 drum machine. Press **Diagram** to turn whatever you have built into a clean schematic that you can save or print.
+Press **Open** for 31 example circuits, from an LED and a resistor to an ESP32 drum machine. Find parts by name, by use or by value: type `10k` or `filter`. Right-click any pin to add a scope probe, a ground or a label there. Press **More**, then **Diagram**, to turn whatever you have built into a clean schematic that you can save or print.
 
 Press **Panel** to design a Eurorack front panel from the parts in your circuit, then play it: turn the knobs, flip the switches and patch cables to a clock, keys, an LFO or a ready-made voice. Save it as a real-size SVG or a PNG.
 
