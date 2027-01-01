@@ -5,14 +5,15 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const OPEN = ['index.html', 'js', 'css', 'icon.svg'];
 const safe = n => /^[\w \-().,'&+]{1,80}$/.test(n) && !/^\.+$/.test(n);
 http.createServer(async (q, r) => {
-  const send = (c, b, t = 'text/plain') => { r.writeHead(c, { 'Content-Type': t + '; charset=utf-8', 'Cache-Control': 'no-cache' }); r.end(b); };
+  const send = (c, b, t = 'text/plain') => { r.writeHead(c, { 'Content-Type': t + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+    r.end(b); };
   try {
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(q.headers.host || '')) return send(403, 'Forbidden');
     const u = decodeURIComponent(new URL(q.url, 'http://localhost').pathname);
-    if (u.startsWith('/api/projects')) {
+    const kind = u.match(/^\/api\/(projects)(\/|$)/)?.[1]; if (kind) {
       if (q.method !== 'GET' && q.headers['x-circuit-builder'] !== '1') return send(403, 'Forbidden'); // other websites cannot set this header
-      const name = u.slice('/api/projects/'.length), file = path.join(PROJ, name + '.json'); await fs.mkdir(PROJ, { recursive: true });
-      if (!name) { const l = []; for (const f of await fs.readdir(PROJ)) if (f.endsWith('.json')) l.push({ name: f.slice(0, -5), time: (await fs.stat(path.join(PROJ, f))).mtimeMs }); return send(200, JSON.stringify(l.sort((a, b) => b.time - a.time)), 'application/json'); }
+      const dir = kind === 'projects' ? PROJ : path.join(PROJ, kind), name = u.slice(`/api/${kind}/`.length), file = path.join(dir, name + '.json'); await fs.mkdir(dir, { recursive: true });
+      if (!name) { const l = []; for (const f of await fs.readdir(dir)) if (f.endsWith('.json')) l.push({ name: f.slice(0, -5), time: (await fs.stat(path.join(dir, f))).mtimeMs }); return send(200, JSON.stringify(l.sort((a, b) => b.time - a.time)), 'application/json'); }
       if (!safe(name)) return send(400, 'That name has characters that cannot be used in a file name.');
       if (q.method === 'GET') return send(200, await fs.readFile(file), 'application/json');
       if (q.method === 'DELETE') { await fs.unlink(file); return send(200, 'ok'); }

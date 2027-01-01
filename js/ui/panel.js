@@ -27,7 +27,7 @@ export class PanelView {
 
   // ---------- drawing
   render() {
-    if (!this.on) return; const d = this.doc, has = !!this.panel; this.sel = new Set([...this.sel].filter(i => this.item(i))); $('pUse').setAttribute('aria-pressed', !this.edit); $('pEdit').setAttribute('aria-pressed', this.edit); $('pnlBar').hidden = $('pZoom').hidden = !has; $('pClear').hidden = this.edit || !d.patch?.length; $('pMods').hidden = this.edit;
+    if (!this.on) return; const d = this.doc, has = !!this.panel; this.sel = new Set([...this.sel].filter(i => this.item(i))); $('pUse').setAttribute('aria-pressed', !this.edit); $('pEdit').setAttribute('aria-pressed', this.edit); $('pnlBar').hidden = $('pZoom').hidden = !has; $('pClear').hidden = this.edit || !d.patch?.length; $('pMods').hidden = this.edit; if ($('pDone')) $('pDone').hidden = !this.panel;
     if (!has) { this.box.replaceChildren(this.empty()); this.sides(); this.say(''); return; }
     const W = this.panel.hp * P.HP; this.gearX = W + GAP; const all = this.edit ? W : P.rackOf(d).length ? this.gearX + P.rackWidth(d) : W; this.vb = [-EDGE, -EDGE, all + 2 * EDGE, P.TALL + 2 * EDGE]; let o = `<g id="pnlBody">${P.panelBody(d)}</g>`;
     if (this.edit) o += [...this.sel].map(i => this.item(i)).map(i => { const [w, h] = P.extent(i); return `<rect class="selbox" x="${i.x - w - 1.5}" y="${i.y - h - 1.5}" width="${2 * w + 3}" height="${2 * h + 3}" rx="1"/>`; }).join('') + (this.guide ?? []).map(g => `<line class="guide" ${g}/>`).join('');

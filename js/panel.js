@@ -65,13 +65,13 @@ export function cleanPanel(d) {
 }
 
 // ---------- drawing
-const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const lum = c => { const n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; };
 export const inkOn = c => lum(c) > 0.5 ? '#16181b' : '#f4f4f1';
 const FONT = "font-family=\"'Segoe UI',Arial,sans-serif\"";
-const txt = (t, x, y, s, fill, o = '') => `<text x="${x}" y="${y}" font-size="${s}" fill="${fill}" text-anchor="middle" ${FONT} ${o}>${esc(t)}</text>`;
-const circ = (r, f, o = '') => `<circle r="${r}" fill="${f}" ${o}/>`;
-const jack = (ink, dir) => (dir === 'out' ? `<rect x="-5.6" y="-5.6" width="11.2" height="11.2" rx="1.6" fill="${ink}" opacity=".88"/>` : '') + circ(4, '#d5dade', 'stroke="#6d757c" stroke-width=".3"') + circ(3, '#9aa3ab') + circ(1.9, '#08090a');
+export const txt = (t, x, y, s, fill, o = '') => `<text x="${x}" y="${y}" font-size="${s}" fill="${fill}" text-anchor="middle" ${FONT} ${o}>${esc(t)}</text>`;
+export const circ = (r, f, o = '') => `<circle r="${r}" fill="${f}" ${o}/>`;
+export const jack = (ink, dir) => (dir === 'out' ? `<rect x="-5.6" y="-5.6" width="11.2" height="11.2" rx="1.6" fill="${ink}" opacity=".88"/>` : '') + circ(4, '#d5dade', 'stroke="#6d757c" stroke-width=".3"') + circ(3, '#9aa3ab') + circ(1.9, '#08090a');
 export const turnAngle = z => -135 + 270 * z;
 /** the moving parts carry classes (ptr, lamp, lever, num) so that a running panel can be updated without drawing it again */
 function face(i, p, ink) {
@@ -107,8 +107,9 @@ export function panelBody(doc) {
 /** real-size drawing for saving and printing */
 export const panelSvg = doc => { const W = (doc.panel.hp * HP).toFixed(2); return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${TALL}mm" viewBox="0 0 ${W} ${TALL}">${panelBody(doc)}</svg>`; };
 
+export const pc = v => Math.round(v * 100) + '%', secs = v => fmt(v, 's', 2);
 // ---------- the test modules, drawn beside the panel while playing. Their knobs turn, but they cannot be edited.
-const turn = (k, x, y, label, min, max, show, o = {}) => ({ k, x, y, label, min, max, show, ...o }), pc = v => Math.round(v * 100) + '%', secs = v => fmt(v, 's', 2), semi = v => (Math.round(v * 12) / 12).toFixed(2) + ' V';
+export const turn = (k, x, y, label, min, max, show, o = {}) => ({ k, x, y, label, min, max, show, ...o }), semi = v => (Math.round(v * 12) / 12).toFixed(2) + ' V';
 export const MODULES = [
   { key: 'gear', name: 'Test gear', title: 'TEST GEAR', sub: 'plug in to try your module', hp: 12, line: 95, jacks: { '@cv': [12, 34], '@gate': [30, 34], '@clock': [12, 61], '@lfo': [30, 61], '@volts': [48, 61], '@pitch': [12, 112], '@trig': [30, 112], '@spk': [48, 112] }, text: [['VOICE', 21, 101]],
     knobs: [turn('bpm', 12, 80, 'TEMPO', 20, 300, v => Math.round(v) + ' BPM', { quiet: true }), turn('lfo', 30, 80, 'RATE', 0.02, 30, v => fmt(v, 'Hz', 2), { log: true, quiet: true }), turn('volts', 48, 80, 'VOLTS', -5, 10, v => (+v).toFixed(2) + ' V', { quiet: true }), turn('level', 48, 34, 'LEVEL', 0, 1, pc)] },

@@ -16,7 +16,7 @@ The sequencer and CV chips, and how each pinout was checked, are listed in [docs
 
 Needs [Node.js](https://nodejs.org) 22 or newer, and nothing else. On Windows, double-click `Start Circuit Builder.bat`. Elsewhere, run `node server.mjs` and open http://localhost:4173.
 
-The local version saves circuits as files in `projects/`. The online version saves them in your browser.
+To get the files, press **Code**, then **Download ZIP** at the top of the GitHub page and unpack it. The local version saves circuits as files in `projects/`. The online version saves them in your browser.
 
 ## Tests
 
